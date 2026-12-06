@@ -52,15 +52,19 @@ const menuTree: GroupConfig[] = [
     group: 'video_generation',
     submenus: [
       {
-        id: 'neurocreator_new_video',
-        to: '/neurocreator',
-        label: 'Создать видео',
-        labelKey: 'video_generation:createVideo',
-        visibleForRoles: ['system_admin', 'video_generation_operator'],
+        model: 'video_generation',
+        requiredApp: 'video_generation',
+        visibleForRoles: ['system_admin', 'video_generation_viewer', 'video_generation_operator'],
       },
       {
-        model: 'video_generation',
-        visibleForRoles: ['system_admin', 'video_generation_viewer', 'video_generation_operator'],
+        id: 'neurocreator_settings',
+        Icon: IconSettings,
+        labelKey: 'video_generation:menu.settings',
+        defaultCollapsed: true,
+        submenus: [
+          { model: 'video_minimax_settings', adminOnly: true, requiredApp: 'video_minimax' },
+          { model: 'video_kling_settings', adminOnly: true, requiredApp: 'video_kling' },
+        ],
       },
     ],
   },

@@ -39,7 +39,7 @@ class Provider(BaseHTTPRequestHandler):
             return self.answer({"url": "http://moroz-native-provider-fixture:8760/upload-target"})
         if self.path == "/upload-target":
             return self.answer({"photos": {"fixture": {"token": f"fixture-photo-{counter}"}}})
-        if "sendMessage" in self.path or "sendPhoto" in self.path:
+        if "sendMessage" in self.path or "sendPhoto" in self.path or "sendVideo" in self.path:
             return self.answer({"ok": True, "result": {"message_id": counter}})
         self.answer({"message": {"body": {"mid": f"fixture-out-{counter}"}}})
 

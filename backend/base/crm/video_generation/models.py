@@ -4,7 +4,7 @@ from datetime import datetime
 
 from backend.base.crm.security.polymorphic_parent import PolymorphicParentMixin
 from backend.base.crm.users.audit_mixin import AuditMixin
-from backend.base.system.dotorm.dotorm.fields import Char, Datetime, Integer, JSONField, Text
+from backend.base.system.dotorm.dotorm.fields import Char, Datetime, Integer, JSONField, Selection, Text
 from backend.base.system.dotorm.dotorm.model import DotModel
 
 
@@ -24,7 +24,17 @@ class VideoGeneration(AuditMixin, PolymorphicParentMixin):
     model: str = Char(max_length=100, required=True)
     prompt: str = Text(required=True)
     options: dict | None = JSONField()
-    status: str = Char(max_length=20, index=True, required=True)
+    generation_type: str = Selection(
+        options=[("video", "Video"), ("image", "Image")], default="video",
+        index=True, required=True,
+    )
+    status: str = Selection(
+        options=[
+            ("submitting", "Submitting"), ("running", "Running"), ("done", "Done"),
+            ("failed", "Failed"), ("unknown", "Needs review"),
+        ],
+        index=True, required=True,
+    )
     external_id: str | None = Char(max_length=200)
     error: str | None = Char(max_length=120)
     next_poll: datetime | None = Datetime()

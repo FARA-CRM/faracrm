@@ -48,6 +48,7 @@ export const Form = <RecordType extends FaraRecord>({
   labelPosition = 'left',
   labelWidth = 160,
   actions,
+  pollingInterval,
 }: {
   model: string;
   isCreateForm?: boolean;
@@ -62,6 +63,7 @@ export const Form = <RecordType extends FaraRecord>({
   labelPosition?: LabelPosition;
   labelWidth?: number | string;
   actions?: React.ReactNode;
+  pollingInterval?: number;
 }) => {
   const { pathname } = useLocation();
   const [fieldsServer, setFieldsServer] = useState<
@@ -139,7 +141,7 @@ export const Form = <RecordType extends FaraRecord>({
     {
       ...params,
     },
-    { skip: isCreateForm || !extensionsLoaded || !provided.ready },
+    { skip: isCreateForm || !extensionsLoaded || !provided.ready, pollingInterval },
   ) as TypedUseQueryHookResult<ReadResult<RecordType>, ReadParams, BaseQueryFn>;
 
   const { data: dataDefault } = useReadDefaultValuesQuery(

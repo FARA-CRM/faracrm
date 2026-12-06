@@ -3,6 +3,7 @@
 from backend.base.crm.security.acl_post_init_mixin import ACL
 from backend.base.crm.security.utils import init_module_roles
 from backend.base.system.core.app import App
+from . import generation_ext  # noqa: F401
 
 OPERATOR = "moroz_order_operator"
 CASHIER = "moroz_order_cashier"
@@ -16,7 +17,7 @@ class MorozOrdersApp(App):
         "category": "Media",
         "version": "1.0.0.0",
         "license": "FARA CRM License v1.0",
-        "depends": ["sales", "leads", "attachments", "auth", "chat"],
+        "depends": ["sales", "leads", "attachments", "auth", "chat", "video_generation"],
         "post_init": True,
         "auto_install": False,
     }

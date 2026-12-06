@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, PositiveInt, StringConstraints
 from backend.base.crm.auth_token.app import AuthTokenApp
 from ..app import CASHIER, OPERATOR
 from ..payment import send_qr
+from ..delivery import send_result
 
 
 router_private = APIRouter(
@@ -18,7 +19,7 @@ router_private = APIRouter(
     dependencies=[Depends(AuthTokenApp.verify_access)],
 )
 FIELDS = ["id", "sale_id", "state", "payment_reference", "result_id", "delivery_reference", "channel_id", "materials_ready",
-          "qr_state", "qr_amount", "receipt_id"]
+          "qr_state", "qr_amount", "receipt_id", "delivery_state"]
 Reference = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)]
 
 
@@ -74,7 +75,7 @@ def receipt(order):
     return {"id": order.id, "sale_id": order.sale_id.id, "state": order.state,
             "result_id": order.result_id.id if order.result_id else None,
             "materials_ready": order.materials_ready, "from_messenger": bool(order.channel_id),
-            "qr_state": order.qr_state or "idle",
+            "qr_state": order.qr_state or "idle", "delivery_state": order.delivery_state or "idle",
             "receipt_id": order.receipt_id.id if order.receipt_id else None}
 
 
@@ -176,6 +177,14 @@ async def payment_qr(request: Request, sale_id: PositiveInt, body: PaymentQr):
     return await by_sale(request, sale_id)
 
 
+@router_private.post("/by-sale/{sale_id}/deliver")
+async def deliver(request: Request, sale_id: PositiveInt):
+    require(request, OPERATOR)
+    await with_sale(request.app.state.env, sale_id)
+    await send_result(request.app.state.env, request.state.session.user_id, sale_id)
+    return await by_sale(request, sale_id)
+
+
 TRANSITIONS = {
     "request_payment": ("materials", "payment"),
     "confirm_payment": ("payment", "paid"),
@@ -237,6 +246,8 @@ async def command(request: Request, sale_id: PositiveInt, body: Command):
                     raise HTTPException(404, "MOROZ_PRIVATE_RESULT_NOT_FOUND")
                 changes["result_id"] = result.id
             if isinstance(body, ConfirmDelivery):
+                if order.channel_id:
+                    raise HTTPException(409, "MOROZ_USE_MESSENGER_DELIVERY")
                 changes["delivery_reference"] = body.reference
             await order.sudo().update(orders(**changes), fields=list(changes))
             order = await orders.sudo().search_one(filter=[("id", "=", order.id)], fields=FIELDS)

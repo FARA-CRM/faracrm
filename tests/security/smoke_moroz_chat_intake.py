@@ -2,6 +2,7 @@
 
 import json
 import struct
+import sys
 import zlib
 import os
 import time
@@ -125,7 +126,7 @@ def max_bot(number, account, stamp, text=None, photo=False):
     }}
 
 
-def verify(stand, cash, operator, kind, event, story_code, suffix):
+def verify(stand, cash, operator, kind, event, story_code, suffix, agent=None):
     contact, = stand.search("contact_type", ["id"], name=kind)
     webhook = uuid4().hex
     connector = stand.create("chat_connector", {
@@ -161,17 +162,57 @@ def verify(stand, cash, operator, kind, event, story_code, suffix):
     assert any("https://example.com/moroz.mp4" in row["body"] for row in replies)
     print(f"{kind}: one sale {sale_id}, one private photo, materials ready")
     payment(stand, cash, operator, sale_id, path, event, account, stamp, suffix, kind, order["chat_id"]["id"])
+    if agent:
+        production(stand, agent, operator, sale_id, order["chat_id"]["id"], kind)
 
 
-def staff(stand, suffix, role_code):
+def production(stand, agent, operator, sale_id, chat_id, kind):
+    base = f"/moroz-orders/by-sale/{sale_id}"
+    operator.post(base + "/commands", {"type": "start_production"})
+    material, = stand.search("attachments", ["id"], res_model="sales", res_id=sale_id, name="photo-1.png")
+    body = {
+        "provider": "minimax", "model": "MiniMax-H3", "request_id": str(uuid4()),
+        "prompt": "Synthetic video fixture", "material_id": material["id"],
+    }
+    started = agent.post(base + "/generations", body)
+    assert agent.post(base + "/generations", body)["id"] == started["id"]
+    expires = time.monotonic() + 90
+    while True:
+        job, = operator.call(base + "/generations")["data"]
+        if job["status"] == "done":
+            break
+        assert job["status"] in ("running", "submitting") and time.monotonic() < expires, job
+        time.sleep(2)
+    assert job["id"] == started["id"]
+    path = f"{base}/generations/{job['id']}/accept"
+    ready = operator.post(path, {})
+    assert ready["state"] == "ready" and ready["result_id"]
+    assert operator.post(path, {}) == ready
+    private, = stand.search("attachments", ["public", "res_model", "res_id", "mimetype"], id=ready["result_id"])
+    assert not private["public"] and private["res_model"] == "sales" and private["res_id"] == sale_id
+    delivered = stand.post(base + "/deliver", {})
+    assert delivered["state"] == "delivered" and delivered["delivery_state"] == "sent", delivered
+    assert stand.post(base + "/deliver", {}) == delivered
+    messages = stand.call(f"/chats/{chat_id}/messages")["data"]
+    outputs = [m for m in messages if "Ваше видео готово" in m.get("body", "")]
+    assert len(outputs) == 1 and outputs[0]["attachments"] and not outputs[0]["send_failed"]
+    print(f"{kind}: one generation {job['id']}, private result, one confirmed delivery for sale {sale_id}")
+
+
+
+def staff(stand, suffix, role_code, *, generation=False):
     sales, = stand.search("roles", ["id"], code="sale_manager")
     role, = stand.search("roles", ["id"], code=role_code)
+    roles = [sales["id"], role["id"]]
+    if generation:
+        video, = stand.search("roles", ["id"], code="video_generation_operator")
+        roles.append(video["id"])
     login = f"fixture-{role_code}-{suffix}"
     password = "SyntheticOnly!23-" + uuid4().hex
     admin, = stand.search("users", ["lang_id"], login="admin")
     user = stand.create("users", {
         "name": login, "login": login, "lang_id": admin["lang_id"]["id"], "active": True, "is_admin": False,
-        "role_ids": {"set": [sales["id"], role["id"]]},
+        "role_ids": {"set": roles},
     })
     assert stand.post("/users/password_change", {"user_id": user, "password": password})["success"]
     return Stand(login, password)
@@ -183,6 +224,13 @@ def main():
     suffix = uuid4().hex[:6]
     cash = staff(stand, suffix, "moroz_order_cashier")
     operator = staff(stand, suffix, "moroz_order_operator")
+    agent = None
+    if "--production" in sys.argv:
+        stand.post("/apps/video_minimax/install", {})
+        config = stand.call("/video/minimax/configuration")
+        assert config["rehearsal"], "Production smoke must use the rehearsal transport"
+        stand.call("/video/minimax/configuration", {"api_key": "rehearsal-only"}, method="PUT")
+        agent = staff(stand, suffix + "-agent", "moroz_order_operator", generation=True)
     code = f"night-{suffix}"
     units = stand.post("/auto/uom/search", {"fields": ["id"], "limit": 1})["data"]
     product = stand.create("products", {"name": f"Fixture {suffix}", "type": "service",
@@ -192,7 +240,7 @@ def main():
     stand.create("moroz_story_example", {"story_id": story, "name": "Пример",
                  "public_url": "https://example.com/moroz.mp4"})
     for kind, event in (("telegram", telegram), ("max_bot", max_bot)):
-        verify(stand, cash, operator, kind, event, code, suffix)
+        verify(stand, cash, operator, kind, event, code, suffix, agent)
 
 
 if __name__ == "__main__":

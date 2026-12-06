@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Alert, Badge, Button, Group, Paper, Select, TextInput, Stack, Text, Title } from '@mantine/core';
-import { useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { useFormContext } from '@/components/Form/FormContext';
 import { useAppInstalled } from '@/hooks/useInstalledApps';
@@ -21,7 +21,12 @@ const states = {
 };
 
 type Order = { id: number; sale_id: number; state: keyof typeof states; materials_ready?: boolean; from_messenger?: boolean;
-  qr_state?: 'idle' | 'sending' | 'sent' | 'uncertain'; receipt_id?: number };
+  qr_state?: 'idle' | 'sending' | 'sent' | 'uncertain'; receipt_id?: number; result_id?: number; delivery_state?: string };
+type Generation = { id: number; model: string; provider: string; generation_type: string; status: string };
+const generationStates: Record<string, string> = {
+  submitting: 'Передаётся', running: 'В работе', done: 'Готово',
+  failed: 'Ошибка', unknown: 'Требует проверки',
+};
 type Command =
   | { type: 'request_payment' | 'start_production' }
   | { type: 'confirm_payment'; amount: number; reference: string };
@@ -36,6 +41,17 @@ const api = crudApi.injectEndpoints({
         url: `/moroz-orders/by-sale/${saleId}/payment-qr`, method: 'POST',
         body: { attachment_id: attachmentId },
       }),
+    }),
+    morozGenerations: build.query<{ data: Generation[] }, number>({
+      query: saleId => `/moroz-orders/by-sale/${saleId}/generations`,
+    }),
+    morozAcceptGeneration: build.mutation<Order, { saleId: number; generationId: number }>({
+      query: ({ saleId, generationId }) => ({
+        url: `/moroz-orders/by-sale/${saleId}/generations/${generationId}/accept`, method: 'POST',
+      }),
+    }),
+    morozDeliver: build.mutation<Order, number>({
+      query: saleId => ({ url: `/moroz-orders/by-sale/${saleId}/deliver`, method: 'POST' }),
     }),
     morozOrderCommand: build.mutation<Order, { saleId: number; body: Command }>({
       query: ({ saleId, body }) => ({
@@ -66,6 +82,11 @@ function MorozOrderPanel() {
     pollingInterval: 5000,
   });
   const [send, command] = api.useMorozOrderCommandMutation();
+  const jobs = api.useMorozGenerationsQuery(saleId, {
+    skip: !operator || !query.currentData, pollingInterval: 5000,
+  });
+  const [accept, acceptance] = api.useMorozAcceptGenerationMutation();
+  const [deliver, delivery] = api.useMorozDeliverMutation();
   const [sendQr, qrMutation] = api.useMorozPaymentQrMutation();
   const [qr, setQr] = useState<string | null>(null);
   const [reference, setReference] = useState('');
@@ -142,7 +163,40 @@ function MorozOrderPanel() {
             Перевести в производство
           </Button>
         )}
-        {(command.isError || qrMutation.isError) && <Alert color="red">Не удалось применить действие. Обновите продажу и проверьте её состояние.</Alert>}
+        {jobs.currentData?.data.length ? (
+          <Stack gap={4}>
+            <Text fw={500}>Генерации</Text>
+            {jobs.currentData.data.map(job => (
+              <Group key={job.id} justify="space-between">
+                <Text component={Link} to={`/video_generation/${job.id}`} size="sm">
+                  #{job.id} · {job.model} · {generationStates[job.status] ?? job.status}
+                </Text>
+                {order.state === 'production' && operator && job.generation_type === 'video' && job.status === 'done' && (
+                  <Button size="xs" variant="light" disabled={acceptance.isLoading}
+                    onClick={() => void accept({ saleId, generationId: job.id }).unwrap()
+                      .catch(() => undefined).finally(() => query.refetch())}>
+                    Выбрать финальным
+                  </Button>
+                )}
+              </Group>
+            ))}
+          </Stack>
+        ) : null}
+        {order.result_id && (
+          <Button variant="light" onClick={() => downloadAttachment(order.result_id!)}>
+            Скачать финальное видео
+          </Button>
+        )}
+        {operator && order.from_messenger && order.state === 'ready' && order.delivery_state === 'idle' && (
+          <Button loading={delivery.isLoading}
+            onClick={() => void deliver(saleId).unwrap().catch(() => undefined).finally(() => query.refetch())}>
+            Отправить видео клиенту
+          </Button>
+        )}
+        {(order.delivery_state === 'sending' || order.delivery_state === 'uncertain') && (
+          <Alert color="orange">Доставка видео не подтверждена. Проверьте переписку.</Alert>
+        )}
+        {(command.isError || qrMutation.isError || acceptance.isError || delivery.isError) && <Alert color="red">Не удалось применить действие. Обновите продажу и проверьте её состояние.</Alert>}
       </Stack>
     </Paper>
   );

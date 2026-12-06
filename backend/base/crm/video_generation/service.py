@@ -8,7 +8,7 @@ import httpx
 from cryptography.fernet import Fernet, InvalidToken
 
 from backend.base.system.core.enviroment import env
-from .provider import ProviderError, VideoConnector, download_video
+from .provider import ProviderError, VideoConnector, download_result, download_video, image_file
 
 FILE_MODEL = "video_generation"
 POLL_INTERVAL = timedelta(minutes=1)
@@ -104,7 +104,7 @@ async def sync_generations():
 
     pending = await model.sudo().search(
         filter=[("status", "=", "running"), ("next_poll", "<=", now)],
-        fields=["id", "provider", "external_id", "attempts"],
+        fields=["id", "provider", "external_id", "attempts", "generation_type"],
         limit=30, sort="next_poll", order="ASC",
     )
     if not pending:
@@ -123,14 +123,20 @@ async def sync_generations():
             attempts = job.attempts + 1
             try:
                 provider = await active_provider(job.provider)
-                result = await provider.poll(client, job.external_id)
+                is_image = job.generation_type == "image"
+                result = await (provider.poll_image if is_image else provider.poll)(client, job.external_id)
                 if result.state == "done":
-                    video = await download_video(client, result.url, provider.download_domains)
+                    if is_image:
+                        data = await download_result(client, result.url, provider.download_domains + ("inkwai.com",), 16 * 1024 * 1024)
+                        filename, mime = image_file(data)
+                    else:
+                        data = await download_video(client, result.url, provider.download_domains)
+                        filename, mime = "generation.mp4", "video/mp4"
                     async with env.apps.db.get_transaction() as db:
                         rows = await db.execute("SELECT status FROM video_generation WHERE id=%s FOR UPDATE", (job.id,))
                         if not rows or rows[0]["status"] != "running":
                             continue
-                        await save_file(job.id, "generation.mp4", video, "video/mp4")
+                        await save_file(job.id, filename, data, mime)
                         await update_job(job, status="done", error=None, next_poll=None, attempts=attempts)
                     continue
                 if result.state == "failed":

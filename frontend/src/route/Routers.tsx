@@ -25,7 +25,6 @@ const TurnSettingsPageComponent = lazy(
 // Страница установки/удаления приложений. Путь /apps совпадает с моделью
 // apps: точный маршрут ниже перекрывает её список, форма /apps/:id остаётся.
 const AppsPageComponent = lazy(() => import('@/fara_apps/AppsPage'));
-const NeurocreatorPage = lazy(() => import('@/fara_video_generation/Creator'));
 // Маркетплейс: страницы кабинета без своей модели (статистика, счёт).
 const MarketplaceStatsPage = lazy(
   () => import('@/fara_marketplace/cabinet/StatsPage'),
@@ -185,7 +184,7 @@ const FaraRouters = ({ dashboard }: { dashboard?: ReactNode }) => {
             <Route path="chat/*" element={<ChatPage />} />
             <Route path="turn" element={<TurnSettingsPageComponent />} />
             <Route path="apps" element={<AppsPageComponent />} />
-            <Route path="neurocreator" element={<NeurocreatorPage />} />
+            <Route path="neurocreator" element={<Navigate to="/video_generation" replace />} />
             <Route path="marketplace/stats" element={<MarketplaceStatsPage />} />
             <Route
               path="marketplace/vendor"

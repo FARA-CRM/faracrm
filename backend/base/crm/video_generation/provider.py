@@ -1,6 +1,9 @@
 """Transport and result types shared by the video providers."""
 
 from dataclasses import dataclass
+from io import BytesIO
+from math import isfinite
+from PIL import Image
 from typing import ClassVar, Protocol
 from urllib.parse import urlsplit
 
@@ -12,6 +15,16 @@ class ProviderError(Exception):
 
 
 Scalar = str | int | bool
+
+
+def balance_number(value) -> float | None:
+    if isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return number if isfinite(number) else None
 
 
 @dataclass(frozen=True)
@@ -28,6 +41,8 @@ class VideoModel:
     label: str
     parameters: tuple[VideoParameter, ...]
     inputs: tuple[str, ...] = ("text", "image")
+
+    generation_type: str = "video"
 
     def options(self, mode: str, supplied: dict[str, Scalar]) -> dict[str, Scalar]:
         if mode not in self.inputs:
@@ -50,6 +65,12 @@ class VideoResult:
     url: str | None = None
 
 
+@dataclass(frozen=True)
+class InlineImage:
+    content: bytes
+    task_id: str | None = None
+
+
 class VideoProvider(Protocol):
     models: ClassVar[tuple[VideoModel, ...]]
     download_domains: ClassVar[tuple[str, ...]]
@@ -61,7 +82,7 @@ class VideoProvider(Protocol):
     async def submit(
         self, client: httpx.AsyncClient, prompt: str, frame: tuple[str, bytes] | None,
         request_id: str, *, model_id: str, options: dict[str, Scalar],
-    ) -> str: ...
+    ) -> str | InlineImage: ...
 
     async def poll(self, client: httpx.AsyncClient, task_id: str) -> VideoResult: ...
 
@@ -96,7 +117,19 @@ async def request_json(client: httpx.AsyncClient, method, url, token, **kwargs):
     return value
 
 
-async def download_video(client: httpx.AsyncClient, url: str, domains: tuple[str, ...]) -> bytes:
+def image_file(data: bytes) -> tuple[str, str]:
+    formats = {"PNG": ("generation.png", "image/png"), "JPEG": ("generation.jpg", "image/jpeg")}
+    if not 0 < len(data) <= 16 * 1024 * 1024:
+        raise ProviderError("Invalid image size")
+    with Image.open(BytesIO(data), formats=list(formats)) as image:
+        if image.width * image.height > 32_000_000:
+            raise ProviderError("Invalid image dimensions")
+        result = formats[image.format]
+        image.verify()
+    return result
+
+
+async def download_result(client: httpx.AsyncClient, url: str, domains: tuple[str, ...], limit: int) -> bytes:
     parsed = urlsplit(url)
     host = parsed.hostname or ""
     if (
@@ -106,7 +139,6 @@ async def download_video(client: httpx.AsyncClient, url: str, domains: tuple[str
         or not any(host == domain or host.endswith("." + domain) for domain in domains)
     ):
         raise ProviderError("Unexpected video download host")
-    limit = 64 * 1024 * 1024
     async with client.stream("GET", url, follow_redirects=False) as response:
         response.raise_for_status()
         data = bytearray()
@@ -114,6 +146,11 @@ async def download_video(client: httpx.AsyncClient, url: str, domains: tuple[str
             if len(data) + len(part) > limit:
                 raise ProviderError("Video exceeds the download limit")
             data.extend(part)
+    return bytes(data)
+
+
+async def download_video(client: httpx.AsyncClient, url: str, domains: tuple[str, ...]) -> bytes:
+    data = await download_result(client, url, domains, 64 * 1024 * 1024)
     if data[4:8] != b"ftyp":
         raise ProviderError("Download is not an MP4 file")
     return bytes(data)

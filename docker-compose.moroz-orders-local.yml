@@ -5,6 +5,12 @@ services:
     environment:
       AUTH__COOKIE_SECURE: "false"
       WEB_WORKERS: "1"
+      CRON__CHECK_INTERVAL: "5"
+      FARA_VIDEO_REHEARSAL: "1"
+      FARA_VIDEO_ENCRYPTION_KEY: ${FARA_VIDEO_ENCRYPTION_KEY:-}
+    volumes:
+      - ./tests/fixtures/video-rehearsal.mp4:/run/fara-video/rehearsal.mp4:ro
+      - ./tests/fixtures/video-rehearsal.png:/run/fara-video/rehearsal.png:ro
     ports: !reset []
   frontend:
     ports: !override

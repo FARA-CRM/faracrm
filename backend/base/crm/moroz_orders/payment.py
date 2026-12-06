@@ -14,6 +14,24 @@ def payment_instructions(amount):
     return f"К оплате {amount:.2f} ₽ по QR. После оплаты отправьте /receipt и приложите чек."
 
 
+async def order_connector(models, order):
+    channel = await models.moroz_channel.sudo().search_one(
+        filter=[("id", "=", order.channel_id.id), ("active", "=", True)], fields=["connector_id"],
+    )
+    connector = await models.chat_connector.sudo().search_one(
+        filter=[("id", "=", channel.connector_id.id if channel else 0), ("active", "=", True)],
+    )
+    if not connector or connector.type not in ("telegram", "max_bot"):
+        raise HTTPException(409, "MOROZ_PAYMENT_CONNECTOR_UNAVAILABLE")
+    links = await models.chat_external_chat.sudo().search(
+        filter=[("chat_id", "=", order.chat_id.id), ("connector_id", "=", connector.id)],
+        fields=["external_id"], limit=2,
+    )
+    if len(links) != 1 or links[0].external_id != order.external_chat_key:
+        raise HTTPException(409, "MOROZ_PAYMENT_CHAT_CHANGED")
+    return connector
+
+
 async def send_qr(env, user, sale_id, attachment_id):
     models = env.models
     orders = models.moroz_order
@@ -41,20 +59,7 @@ async def send_qr(env, user, sale_id, attachment_id):
         if order.state not in ("materials", "payment") or not order.materials_ready or sale.amount_total <= 0 or sale.amount_paid:
             raise HTTPException(409, "MOROZ_PAYMENT_NOT_READY")
 
-        channel = await models.moroz_channel.sudo().search_one(
-            filter=[("id", "=", order.channel_id.id), ("active", "=", True)], fields=["connector_id"],
-        )
-        connector = await models.chat_connector.sudo().search_one(
-            filter=[("id", "=", channel.connector_id.id if channel else 0), ("active", "=", True)],
-        )
-        if not connector or connector.type not in ("telegram", "max_bot"):
-            raise HTTPException(409, "MOROZ_PAYMENT_CONNECTOR_UNAVAILABLE")
-        links = await models.chat_external_chat.sudo().search(
-            filter=[("chat_id", "=", order.chat_id.id), ("connector_id", "=", connector.id)],
-            fields=["external_id"], limit=2,
-        )
-        if len(links) != 1 or links[0].external_id != order.external_chat_key:
-            raise HTTPException(409, "MOROZ_PAYMENT_CHAT_CHANGED")
+        connector = await order_connector(models, order)
         data = await load_private_file(models, attachment_id, "sales", sale_id, privileged=False)
         image = picture_info(data)
         if not image:

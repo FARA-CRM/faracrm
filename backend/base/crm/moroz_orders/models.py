@@ -40,6 +40,11 @@ class MorozOrder(AuditMixin, DotModel):
     result_id: "Attachment | None" = Many2one(
         lambda: env.models.attachment, ondelete="restrict", copy=False,
     )
+    delivery_state: str = Selection(
+        options=[("idle", "Не отправлено"), ("sending", "Отправляется"),
+                 ("sent", "Отправлено"), ("uncertain", "Требует проверки")],
+        default="idle", copy=False,
+    )
     delivery_reference: str | None = Char(max_length=128, unique=True, copy=False)
 
 

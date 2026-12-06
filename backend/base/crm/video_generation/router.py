@@ -5,7 +5,7 @@ import binascii
 from datetime import datetime, timezone
 from io import BytesIO
 import os
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 import httpx
@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field, StrictBool, StrictInt, StrictStr, StringC
 
 from backend.base.crm.auth_token.app import AuthTokenApp
 from .app import OPERATOR_ROLE
-from .provider import ProviderError, VideoModel
+from .provider import InlineImage, ProviderError, VideoModel, image_file
 from .service import (
     active_provider, connectors, http_client, save_file, settings_record,
     store_credentials, update_job,
@@ -35,6 +35,7 @@ class GenerationRequest(BaseModel):
 
 
 class CreatorRequest(GenerationRequest):
+    generation_type: Literal["video", "image"] = "video"
     provider: str = Field(max_length=32)
     model: str = Field(max_length=100)
     options: dict[str, StrictStr | StrictInt | StrictBool] = Field(default_factory=dict, max_length=20)
@@ -127,6 +128,20 @@ def make_router(name):
         record = await settings_record(name)
         return {"configured": bool(record), "rehearsal": os.getenv("FARA_VIDEO_REHEARSAL") == "1"}
 
+    @router.get("/balance")
+    async def balance(request: Request):
+        require_operator(request)
+        rehearsal = os.getenv("FARA_VIDEO_REHEARSAL") == "1"
+        if not await settings_record(name):
+            return {"configured": False, "rehearsal": rehearsal, "items": []}
+        try:
+            provider = await active_provider(name)
+            async with http_client() as client:
+                items = await provider.balance(client)
+        except (ProviderError, ValueError, httpx.HTTPError):
+            raise HTTPException(502, "VIDEO_BALANCE_UNAVAILABLE") from None
+        return {"configured": True, "rehearsal": rehearsal, "items": items}
+
     @router.post("/check")
     async def check(request: Request):
         require_operator(request)
@@ -145,7 +160,9 @@ def make_router(name):
     return router
 
 
-async def create_generation(request, body, name, model_id, supplied_options):
+async def create_generation(
+    request, body, name, model_id, supplied_options, *, job_context=None, before_submit=None,
+):
     require_operator(request)
     env = request.app.state.env
     entry = connectors().get(name)
@@ -155,7 +172,7 @@ async def create_generation(request, body, name, model_id, supplied_options):
     spec = model_specs[0] if model_id is None else next(
         (item for item in model_specs if item.id == model_id), None
     )
-    if spec is None:
+    if spec is None or spec.generation_type != getattr(body, "generation_type", "video"):
         raise HTTPException(422, "INVALID_VIDEO_MODEL")
     mode = "image" if body.frame_base64 is not None else "text"
     try:
@@ -163,6 +180,7 @@ async def create_generation(request, body, name, model_id, supplied_options):
     except ProviderError:
         raise HTTPException(422, "INVALID_VIDEO_OPTIONS") from None
     model = env.models.video_generation
+    job_context = job_context or {}
     request_id = str(body.request_id)
     actor_id = request.state.session.user_id.id
 
@@ -170,10 +188,11 @@ async def create_generation(request, body, name, model_id, supplied_options):
         return await model.sudo().search_one(filter=[
             ("request_id", "=", request_id), ("create_user_id", "=", actor_id),
             ("provider", "=", name),
-        ], fields=["id", "status", "model", "options", "prompt"])
+            *((field, "=", value) for field, value in job_context.items()),
+        ], fields=["id", "status", "model", "options", "prompt", "generation_type"])
 
     def existing_receipt(previous):
-        if previous.model != spec.id or previous.prompt != body.prompt or (
+        if previous.generation_type != spec.generation_type or previous.model != spec.id or previous.prompt != body.prompt or (
             previous.options is not None and previous.options != options
         ):
             raise HTTPException(409, "VIDEO_REQUEST_CONFLICT")
@@ -188,14 +207,18 @@ async def create_generation(request, body, name, model_id, supplied_options):
     except ProviderError:
         raise HTTPException(409, "VIDEO_PROVIDER_NOT_READY") from None
     try:
-        async with env.apps.db.get_transaction():
+        async with env.apps.db.get_transaction() as db:
+            if before_submit is not None:
+                await before_submit(db)
             job_id = await model.sudo().create(payload=model(
-                request_id=request_id, provider=name, model=spec.id, prompt=body.prompt, options=options,
-                status="submitting", create_user_id=actor_id,
+                request_id=request_id, provider=name, model=spec.id, prompt=body.prompt,
+                generation_type=spec.generation_type, options=options,
+                status="submitting", create_user_id=actor_id, **job_context,
             ))
             if frame:
                 mime, data = frame
-                await save_file(job_id, "first-frame.png" if mime == "image/png" else "first-frame.jpg", data, mime)
+                name_prefix = "reference" if spec.generation_type == "image" else "first-frame"
+                await save_file(job_id, name_prefix + (".png" if mime == "image/png" else ".jpg"), data, mime)
     except UniqueViolationError:
         previous = await existing()
         if previous:
@@ -205,10 +228,16 @@ async def create_generation(request, body, name, model_id, supplied_options):
     job = model(id=job_id)
     try:
         async with http_client() as client:
-            external_id = await provider.submit(client, body.prompt, frame, request_id, model_id=spec.id, options=options)
-    except (ProviderError, ValueError, httpx.HTTPError):
+            result = await provider.submit(client, body.prompt, frame, request_id, model_id=spec.id, options=options)
+        if isinstance(result, InlineImage):
+            filename, mime = image_file(result.content)
+            async with env.apps.db.get_transaction():
+                await save_file(job_id, filename, result.content, mime)
+                await update_job(job, status="done", external_id=result.task_id)
+            return {"id": job_id, "status": "done"}
+    except (ProviderError, ValueError, OSError, Image.DecompressionBombError, httpx.HTTPError):
         # The provider may already have accepted the billable request.
         await update_job(job, status="unknown", error="submission_unconfirmed")
         return {"id": job_id, "status": "unknown"}
-    await update_job(job, status="running", external_id=external_id, next_poll=datetime.now(timezone.utc))
+    await update_job(job, status="running", external_id=result, next_poll=datetime.now(timezone.utc))
     return {"id": job_id, "status": "running"}
