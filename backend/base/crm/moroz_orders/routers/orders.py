@@ -19,7 +19,7 @@ router_private = APIRouter(
     dependencies=[Depends(AuthTokenApp.verify_access)],
 )
 FIELDS = ["id", "sale_id", "state", "payment_reference", "result_id", "delivery_reference", "channel_id", "materials_ready",
-          "qr_state", "qr_amount", "receipt_id", "delivery_state"]
+          "qr_state", "qr_amount", "receipt_id", "delivery_state", "circle_id", "circle_state"]
 Reference = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)]
 
 
@@ -76,7 +76,9 @@ def receipt(order):
             "result_id": order.result_id.id if order.result_id else None,
             "materials_ready": order.materials_ready, "from_messenger": bool(order.channel_id),
             "qr_state": order.qr_state or "idle", "delivery_state": order.delivery_state or "idle",
-            "receipt_id": order.receipt_id.id if order.receipt_id else None}
+            "receipt_id": order.receipt_id.id if order.receipt_id else None,
+            "circle_id": order.circle_id.id if order.circle_id else None,
+            "circle_state": order.circle_state or "idle"}
 
 
 async def with_sale(env, sale_id):
@@ -182,6 +184,14 @@ async def deliver(request: Request, sale_id: PositiveInt):
     require(request, OPERATOR)
     await with_sale(request.app.state.env, sale_id)
     await send_result(request.app.state.env, request.state.session.user_id, sale_id)
+    return await by_sale(request, sale_id)
+
+
+@router_private.post("/by-sale/{sale_id}/deliver-circle")
+async def deliver_circle(request: Request, sale_id: PositiveInt):
+    require(request, OPERATOR)
+    await with_sale(request.app.state.env, sale_id)
+    await send_result(request.app.state.env, request.state.session.user_id, sale_id, circle=True)
     return await by_sale(request, sale_id)
 
 

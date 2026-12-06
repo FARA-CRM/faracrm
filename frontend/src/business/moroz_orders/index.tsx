@@ -21,7 +21,8 @@ const states = {
 };
 
 type Order = { id: number; sale_id: number; state: keyof typeof states; materials_ready?: boolean; from_messenger?: boolean;
-  qr_state?: 'idle' | 'sending' | 'sent' | 'uncertain'; receipt_id?: number; result_id?: number; delivery_state?: string };
+  qr_state?: 'idle' | 'sending' | 'sent' | 'uncertain'; receipt_id?: number; result_id?: number; delivery_state?: string;
+  circle_id?: number; circle_state?: string };
 type Generation = { id: number; model: string; provider: string; generation_type: string; status: string };
 const generationStates: Record<string, string> = {
   submitting: 'Передаётся', running: 'В работе', done: 'Готово',
@@ -52,6 +53,9 @@ const api = crudApi.injectEndpoints({
     }),
     morozDeliver: build.mutation<Order, number>({
       query: saleId => ({ url: `/moroz-orders/by-sale/${saleId}/deliver`, method: 'POST' }),
+    }),
+    morozDeliverCircle: build.mutation<Order, number>({
+      query: saleId => ({ url: `/moroz-orders/by-sale/${saleId}/deliver-circle`, method: 'POST' }),
     }),
     morozOrderCommand: build.mutation<Order, { saleId: number; body: Command }>({
       query: ({ saleId, body }) => ({
@@ -87,6 +91,7 @@ function MorozOrderPanel() {
   });
   const [accept, acceptance] = api.useMorozAcceptGenerationMutation();
   const [deliver, delivery] = api.useMorozDeliverMutation();
+  const [deliverCircle, circleDelivery] = api.useMorozDeliverCircleMutation();
   const [sendQr, qrMutation] = api.useMorozPaymentQrMutation();
   const [qr, setQr] = useState<string | null>(null);
   const [reference, setReference] = useState('');
@@ -193,10 +198,27 @@ function MorozOrderPanel() {
             Отправить видео клиенту
           </Button>
         )}
+        {operator && order.from_messenger && order.state === 'delivered' && order.circle_state === 'idle' && (
+          <Button loading={circleDelivery.isLoading}
+            onClick={() => void deliverCircle(saleId).unwrap().catch(() => undefined).finally(() => query.refetch())}>
+            Отправить квадратную версию
+          </Button>
+        )}
+        {order.circle_state === 'sent' && (
+          <Text size="sm">Квадратная версия отправлена</Text>
+        )}
+        {order.circle_id && (
+          <Button variant="light" onClick={() => downloadAttachment(order.circle_id!)}>
+            Скачать квадратную версию
+          </Button>
+        )}
+        {(order.circle_state === 'sending' || order.circle_state === 'uncertain') && (
+          <Alert color="orange">Отправка квадратной версии не подтверждена. Проверьте переписку.</Alert>
+        )}
         {(order.delivery_state === 'sending' || order.delivery_state === 'uncertain') && (
           <Alert color="orange">Доставка видео не подтверждена. Проверьте переписку.</Alert>
         )}
-        {(command.isError || qrMutation.isError || acceptance.isError || delivery.isError) && <Alert color="red">Не удалось применить действие. Обновите продажу и проверьте её состояние.</Alert>}
+        {(command.isError || qrMutation.isError || acceptance.isError || delivery.isError || circleDelivery.isError) && <Alert color="red">Не удалось применить действие. Обновите продажу и проверьте её состояние.</Alert>}
       </Stack>
     </Paper>
   );

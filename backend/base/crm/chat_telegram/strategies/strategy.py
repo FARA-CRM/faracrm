@@ -269,6 +269,23 @@ class TelegramStrategy(ChatStrategyBase):
 
             return message_id, str(chat_id)
 
+    async def chat_send_video_note(self, connector, chat_id: str, attachment: "Attachment") -> str:
+        """Send an already prepared square MP4 as a Telegram video note."""
+        if not chat_id or not attachment.content:
+            raise ValueError("Video note requires a chat and file")
+        async with httpx.AsyncClient(timeout=self.TIMEOUT) as client:
+            response = await client.post(
+                self._get_api_url(connector, "sendVideoNote"),
+                data={"chat_id": str(chat_id), "length": "640"},
+                files={"video_note": (attachment.name, attachment.content, "video/mp4")},
+            )
+            response.raise_for_status()
+            body = response.json()
+        message_id = (body.get("result") or {}).get("message_id")
+        if not body.get("ok") or not isinstance(message_id, int):
+            raise ValueError("Telegram did not confirm the video note")
+        return str(message_id)
+
     async def get_file_path(
         self, connector: "ChatConnector", file_id: str
     ) -> str:

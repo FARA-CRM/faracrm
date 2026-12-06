@@ -45,6 +45,15 @@ class MorozOrder(AuditMixin, DotModel):
                  ("sent", "Отправлено"), ("uncertain", "Требует проверки")],
         default="idle", copy=False,
     )
+    circle_id: "Attachment | None" = Many2one(
+        lambda: env.models.attachment, ondelete="restrict", copy=False,
+    )
+    circle_state: str = Selection(
+        options=[("idle", "Не отправлено"), ("sending", "Отправляется"),
+                 ("sent", "Отправлено"), ("uncertain", "Требует проверки")],
+        default="idle", copy=False,
+    )
+    circle_reference: str | None = Char(max_length=128, unique=True, copy=False)
     delivery_reference: str | None = Char(max_length=128, unique=True, copy=False)
 
 
@@ -55,6 +64,7 @@ class MorozStory(AuditMixin, DotModel):
     code: str = Char(max_length=32, required=True, unique=True)
     name: str = Char(max_length=100, required=True)
     description: str = Text(required=True)
+    circle_include_floor: bool = Boolean(default=False)
     active: bool = Boolean(default=True)
     product_id: "Product" = Many2one(lambda: env.models.product, required=True, ondelete="restrict")
 

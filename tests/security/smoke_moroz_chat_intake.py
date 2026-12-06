@@ -190,13 +190,23 @@ def production(stand, agent, operator, sale_id, chat_id, kind):
     assert operator.post(path, {}) == ready
     private, = stand.search("attachments", ["public", "res_model", "res_id", "mimetype"], id=ready["result_id"])
     assert not private["public"] and private["res_model"] == "sales" and private["res_id"] == sale_id
+    expect_error(409, lambda: stand.post(base + "/deliver-circle", {}))
     delivered = stand.post(base + "/deliver", {})
     assert delivered["state"] == "delivered" and delivered["delivery_state"] == "sent", delivered
     assert stand.post(base + "/deliver", {}) == delivered
     messages = stand.call(f"/chats/{chat_id}/messages")["data"]
     outputs = [m for m in messages if "Ваше видео готово" in m.get("body", "")]
     assert len(outputs) == 1 and outputs[0]["attachments"] and not outputs[0]["send_failed"]
-    print(f"{kind}: one generation {job['id']}, private result, one confirmed delivery for sale {sale_id}")
+    circle = stand.post(base + "/deliver-circle", {})
+    assert circle["state"] == "delivered" and circle["circle_state"] == "sent", circle
+    assert stand.post(base + "/deliver-circle", {}) == circle
+    assert circle["circle_id"] != ready["result_id"]
+    square, = stand.search("attachments", ["name", "public", "res_model", "res_id", "mimetype"], id=circle["circle_id"])
+    assert square["name"] == "video-square.mp4" and square["res_id"] == sale_id and not square["public"]
+    circles = [m for m in stand.call(f"/chats/{chat_id}/messages")["data"]
+               if m.get("body") in ("Ваш видеокружок готов.", "Квадратная версия видео.")]
+    assert len(circles) == 1 and circles[0]["attachments"] and not circles[0]["send_failed"]
+    print(f"{kind}: one generation {job['id']}, private result, confirmed video and square delivery for sale {sale_id}")
 
 
 
