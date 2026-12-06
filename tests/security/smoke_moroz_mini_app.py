@@ -47,7 +47,7 @@ def seed(stand):
             "parts": [{"story_id": story["story"]}],
         })
         config[platform] = {"channel_id": channel, "user": user, "story": "bundle" if platform == "max" else story_record["code"],
-                            "delivered_sale": sale, "legacy_id": legacy_id, "key_hex": token_hex(32)}
+                            "delivered_sale": sale, "legacy_id": legacy_id, "key_hex": token_hex(32), "webhook": webhook}
     return config
 
 
@@ -73,7 +73,8 @@ def verify(config):
         assert {item["price"] for item in options} == {400, 700, 1000}
         assert slot["story"] in {item["code"] for item in options}
         start = {**data, "action": "start", "story": slot["story"]}
-        expect_error(409, lambda: guest.post(ROUTE, {**start, "init_data": sign(key, slot["user"] + 1)}))
+        if platform == "max":
+            expect_error(409, lambda: guest.post(ROUTE, {**start, "init_data": sign(key, slot["user"] + 1)}))
         expect_error(404, lambda: guest.post(ROUTE, {**start, "story": "unknown-story"}))
         assert len(operator.search("moroz_order", ["id"], channel_id=slot["channel_id"])) == 1
         opened = guest.post(ROUTE, start)["order"]
@@ -192,6 +193,23 @@ def verify(config):
         other = "max" if platform == "telegram" else "telegram"
         expect_error(401, lambda: guest.post(ROUTE, {**data, "platform": other}))
         expect_error(422, lambda: guest.post(ROUTE, {**data, "action": "start"}))
+        if platform == "telegram":
+            first_user = slot["user"] + 1000000000
+            first_launch = {**data, "init_data": sign(key, first_user)}
+            assert guest.post(ROUTE, first_launch) == {"orders": []}
+            first_start = {**first_launch, "action": "start", "story": slot["story"]}
+            first = guest.post(ROUTE, first_start)["order"]
+            assert first["stage"] == "photo" and first["id"] != str(draft_sale)
+            assert guest.post(ROUTE, first_start)["order"] == first
+            expect_error(404, lambda: guest.post(ROUTE, {**first_launch, "action": "detail", "id": str(draft_sale)}))
+            first_sale = int(first["id"])
+            chat_id = operator.call(f"/records/sales/{first_sale}/partner_chat")["chat_id"]
+            assert operator.call(f"/chats/{chat_id}/messages")["data"] == []
+            before = len(operator.search("moroz_order", ["id"], channel_id=slot["channel_id"]))
+            assert operator.post(slot["webhook"], telegram(101, first_user, int(time.time()), "/video"))["ok"]
+            assert len(operator.search("moroz_order", ["id"], channel_id=slot["channel_id"])) == before
+            assert len(operator.call(f"/chats/{chat_id}/messages")["data"]) == 2
+            print("telegram: first signed Mini App launch created a private route without a bot message")
         print(f"{platform}: private inputs, QR, receipt, frame, voice and video verified")
 
 

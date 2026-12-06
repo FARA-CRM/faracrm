@@ -22,6 +22,7 @@ from ..chat_intake import ACTIVE, ORDER_FIELDS, available_stories, select_story
 from ..creative import select_variant
 from ..delivery import FILE_FIELDS, MAX_DELIVERY
 from ..media import MAX_IMAGE, load_private_file, picture_info, receipt_info
+from .migration import restore_route
 
 router_public = APIRouter(
     prefix="/moroz-orders/mini-app", tags=["Moroz Mini App"],
@@ -302,10 +303,23 @@ async def post_support(env, route, body):
     )
 
 
+async def establish_private_route(env, db, channel, kind, user):
+    route_query = f"{OWNED_ROUTE} LIMIT 2"
+    routes = await db.execute(route_query, (channel, kind, user))
+    if not routes and kind == "telegram" and int(user) < 2**52:
+        # The signed Telegram user ID is also the address of their private bot chat.
+        await restore_route(env, channel, kind, user, user, active_only=True)
+        routes = await db.execute(route_query, (channel, kind, user))
+    return routes
+
+
 async def customer_support(env, channel, kind, user, body):
     route_query = f"{OWNED_ROUTE} LIMIT 2"
     async with env.apps.db.get_transaction() as db:
-        routes = await db.execute(route_query, (channel, kind, user))
+        routes = (
+            await establish_private_route(env, db, channel, kind, user) if body.action == "support"
+            else await db.execute(route_query, (channel, kind, user))
+        )
         if len(routes) != 1:
             if body.action == "support_list" and not routes:
                 return {"messages": []}
@@ -322,6 +336,11 @@ async def customer_support(env, channel, kind, user, body):
 async def start_order(env, db, channel, kind, user, code):
     route_query = f"{OWNED_ROUTE} LIMIT 2"
     routes = await db.execute(route_query, (channel, kind, user))
+    if not routes and kind == "telegram":
+        catalog = await customer_catalog(env.models, channel, kind)
+        if code not in {entry["code"] for entry in catalog["catalog"]}:
+            raise HTTPException(404, "MOROZ_MINI_APP_STORY_UNAVAILABLE")
+        routes = await establish_private_route(env, db, channel, kind, user)
     if len(routes) != 1:
         raise HTTPException(409, "MOROZ_MINI_APP_OPEN_BOT_CHAT")
     route = routes[0]
