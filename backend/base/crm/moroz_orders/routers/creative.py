@@ -16,6 +16,7 @@ from backend.base.crm.video_generation.provider import ProviderError
 from backend.base.crm.video_generation.router import PrivateInputRoute, require_operator
 from ..app import OPERATOR
 from ..creative import creative_order
+from ..bundles import scene_for
 from ..media import picture_info
 from ..payment import order_connector
 from ..voice import MAX_AUDIO, synthesize, voice_key
@@ -26,7 +27,7 @@ router_private = APIRouter(
     prefix="/moroz-orders/by-sale", tags=["Moroz creative variants"],
     dependencies=[Depends(AuthTokenApp.verify_access)], route_class=PrivateInputRoute,
 )
-FIELDS = ["id", "kind", "state", "publication", "selected", "attachment_id"]
+FIELDS = ["id", "kind", "state", "publication", "selected", "attachment_id", "scene_id"]
 FILE_FIELDS = [
     "id", "size", "storage_id", "storage_file_id", "storage_file_url", "storage_parent_id",
     "name", "mimetype", "res_model", "res_id",
@@ -35,12 +36,14 @@ FILE_FIELDS = [
 
 class VoiceTake(BaseModel):
     request_id: UUID
+    scene_id: PositiveInt | None = None
     text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)] | None = None
 
 
 def view(item):
     return {"id": item.id, "kind": item.kind, "state": item.state, "publication": item.publication,
-            "selected": bool(item.selected), "attachment_id": item.attachment_id.id if item.attachment_id else None}
+            "selected": bool(item.selected), "attachment_id": item.attachment_id.id if item.attachment_id else None,
+            "scene_id": item.scene_id.id if item.scene_id else None}
 
 
 async def paid_order(env, sale_id, db):
@@ -82,9 +85,10 @@ async def stage_frame(request: Request, sale_id: PositiveInt, generation_id: Pos
         generation = await models.video_generation.sudo().search_one(filter=[
             ("id", "=", generation_id), ("moroz_order_id", "=", order.id),
             ("generation_type", "=", "image"), ("status", "=", "done"),
-        ], fields=["id"])
+        ], fields=["id", "moroz_scene_id"])
         if not generation:
             raise HTTPException(404, "MOROZ_FRAME_RESULT_NOT_FOUND")
+        scene = await scene_for(env, order, generation.moroz_scene_id.id if generation.moroz_scene_id else None, active=True)
         key = f"image:{generation_id}"
         existing = await models.moroz_variant.sudo().search_one(filter=[("key", "=", key)], fields=FIELDS)
         if existing:
@@ -101,7 +105,7 @@ async def stage_frame(request: Request, sale_id: PositiveInt, generation_id: Pos
         attachment = await asset(env, sale_id, f"frame-{generation_id}.{ext}", mime, data)
         model = models.moroz_variant
         item = await model.sudo().create(payload=model(
-            order_id=order.id, key=key, kind="frame", state="ready", attachment_id=attachment,
+            order_id=order.id, scene_id=scene.id if scene else None, key=key, kind="frame", state="ready", attachment_id=attachment,
         ))
         return view(await model.sudo().search_one(filter=[("id", "=", item)], fields=FIELDS))
 
@@ -119,25 +123,29 @@ async def voice_take(request: Request, sale_id: PositiveInt, body: VoiceTake):
         raise HTTPException(409, "MOROZ_VOICE_NOT_CONFIGURED")
     async with env.apps.db.get_transaction() as db:
         _, order = await paid_order(env, sale_id, db)
+        scene = await scene_for(env, order, body.scene_id, active=True)
+        if scene and not scene.materials_ready:
+            raise HTTPException(409, "MOROZ_SCENE_NOT_READY")
+        story_id = scene.story_id if scene else order.story_id
         story = await models.moroz_story.sudo().search_one(
-            filter=[("id", "=", order.story_id.id)], fields=["narration", "voice_reference", "voice_model"],
-        ) if order.story_id else None
+            filter=[("id", "=", story_id.id)], fields=["narration", "voice_reference", "voice_model"],
+        ) if story_id else None
         text = (body.text or (story.narration if story else "") or "").strip()
         if not story or not text or len(text) > 1000 or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,31}", story.voice_model or "") or not story.voice_reference:
             raise HTTPException(422, "MOROZ_VOICE_SCENARIO_INCOMPLETE")
-        request_key = f"voice:{order.id}:{body.request_id}"
+        request_key = f"voice:{order.id}:{scene.id if scene else 0}:{body.request_id}"
         prior = await model.sudo().search_one(filter=[("key", "=", request_key)], fields=[*FIELDS, "text"])
         if prior:
             if prior.text != text:
                 raise HTTPException(409, "MOROZ_VOICE_REQUEST_CONFLICT")
             return view(prior)
         variants = await model.sudo().search(
-            filter=[("order_id", "=", order.id), ("kind", "=", "voice")], fields=["id", "selected"], limit=2,
+            filter=[("order_id", "=", order.id), ("scene_id", "=", scene.id if scene else None), ("kind", "=", "voice")], fields=["id", "selected"], limit=2,
         )
         if len(variants) >= 2 or any(item.selected for item in variants):
             raise HTTPException(409, "MOROZ_VOICE_LIMIT")
         take = await model.sudo().create(payload=model(
-            order_id=order.id, key=request_key, kind="voice", text=text,
+            order_id=order.id, scene_id=scene.id if scene else None, key=request_key, kind="voice", text=text,
             create_user_id=request.state.session.user_id.id,
         ))
 
@@ -175,6 +183,7 @@ async def publish(request: Request, sale_id: PositiveInt, variant_id: PositiveIn
             raise HTTPException(404, "MOROZ_VARIANT_NOT_FOUND")
         if item.publication == "sent":
             return view(item)
+        await scene_for(env, order, item.scene_id.id if item.scene_id else None, active=True)
         if item.publication != "idle":
             raise HTTPException(409, "MOROZ_VARIANT_SEND_REQUIRES_REVIEW")
         connector = await order_connector(models, order)

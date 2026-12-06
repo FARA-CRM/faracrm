@@ -25,6 +25,7 @@ export const modelsConfig: Record<string, ModelConfig> = {
   video_kling_settings: {
     list: () => import('@/fara_video_kling/List'),
   },
+  moroz_bundle: { fields: ['name', 'code', 'first_story_id', 'second_story_id', 'first_price', 'second_price', 'active'] },
   moroz_story: { fields: ['name', 'code', 'description', 'product_id', 'require_creative_choice', 'narration', 'voice_reference', 'voice_model', 'circle_include_floor', 'active'] },
   moroz_story_example: { fields: ['name', 'story_id', 'public_url', 'active'] },
   moroz_channel: { fields: ['name', 'connector_id', 'funnel_id', 'active'] },

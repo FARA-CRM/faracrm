@@ -112,6 +112,7 @@ const menuTree: GroupConfig[] = [
         adminOnly: true, requiredApp: 'moroz_orders',
         submenus: [
           { id: 'moroz_story', to: '/moroz_story', label: 'Сюжеты' },
+          { id: 'moroz_bundle', to: '/moroz_bundle', label: 'Комплекты' },
           { id: 'moroz_story_example', to: '/moroz_story_example', label: 'Примеры' },
           { id: 'moroz_channel', to: '/moroz_channel', label: 'Каналы заказов' },
         ],

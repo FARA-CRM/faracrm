@@ -12,3 +12,4 @@ class MorozGenerationMixin:
         lambda: env.models.moroz_order, index=True, ondelete="restrict", copy=False,
     )
     moroz_input_fingerprint: str | None = Char(max_length=64, private=True, copy=False)
+    moroz_scene_id: "MorozScene | None" = Many2one(lambda: env.models.moroz_scene, index=True, ondelete="restrict", copy=False)

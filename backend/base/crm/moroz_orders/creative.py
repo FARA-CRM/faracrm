@@ -6,7 +6,7 @@ from fastapi import HTTPException
 async def creative_order(env, sale_id):
     order = await env.models.moroz_order.sudo().search_one(
         filter=[("sale_id", "=", sale_id)],
-        fields=["id", "state", "story_id", "sale_id", "chat_id", "channel_id", "external_chat_key"],
+        fields=["id", "state", "story_id", "sale_id", "chat_id", "channel_id", "external_chat_key", "bundle_id", "active_scene_id"],
     )
     if not order:
         raise HTTPException(404, "MOROZ_ORDER_NOT_FOUND")
@@ -22,16 +22,19 @@ async def choose_variant(ctx, order, kind, value, db):
     current = await creative_order(ctx.env, order.sale_id.id)
     if current.state != "production":
         return "Работа по заявке уже завершена."
+    if current.bundle_id and not current.active_scene_id:
+        return "Выбор для всех сцен уже завершён."
+    scene_id = current.active_scene_id.id if current.active_scene_id else None
     variants = ctx.env.models.moroz_variant
     item = await variants.sudo().search_one(
-        filter=[("id", "=", int(value)), ("order_id", "=", order.id), ("kind", "=", kind),
+        filter=[("id", "=", int(value)), ("order_id", "=", order.id), ("scene_id", "=", scene_id), ("kind", "=", kind),
                 ("state", "=", "ready"), ("publication", "=", "sent")],
         fields=["id", "selected"],
     )
     if not item:
         return "Вариант не найден в этой заявке."
     selected = await variants.sudo().search_one(
-        filter=[("order_id", "=", order.id), ("kind", "=", kind), ("selected", "=", True)],
+        filter=[("order_id", "=", order.id), ("scene_id", "=", scene_id), ("kind", "=", kind), ("selected", "=", True)],
         fields=["id"],
     )
     if selected and selected.id != item.id:

@@ -24,7 +24,7 @@ class MorozOrdersApp(App):
 
     ROLE_ACL = {
         "system_admin": {
-            "moroz_story": ACL.FULL, "moroz_story_example": ACL.FULL, "moroz_channel": ACL.FULL,
+            "moroz_bundle": ACL.FULL, "moroz_story": ACL.FULL, "moroz_story_example": ACL.FULL, "moroz_channel": ACL.FULL,
         },
     }
 

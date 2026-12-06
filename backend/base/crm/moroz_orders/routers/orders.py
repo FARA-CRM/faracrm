@@ -19,7 +19,7 @@ router_private = APIRouter(
     dependencies=[Depends(AuthTokenApp.verify_access)],
 )
 FIELDS = ["id", "sale_id", "state", "payment_reference", "result_id", "delivery_reference", "channel_id", "materials_ready",
-          "qr_state", "qr_amount", "receipt_id", "delivery_state", "circle_id", "circle_state"]
+          "qr_state", "qr_amount", "receipt_id", "delivery_state", "circle_id", "circle_state", "bundle_id"]
 Reference = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)]
 
 
@@ -78,7 +78,7 @@ def receipt(order):
             "qr_state": order.qr_state or "idle", "delivery_state": order.delivery_state or "idle",
             "receipt_id": order.receipt_id.id if order.receipt_id else None,
             "circle_id": order.circle_id.id if order.circle_id else None,
-            "circle_state": order.circle_state or "idle"}
+            "circle_state": order.circle_state or "idle", "is_bundle": bool(order.bundle_id)}
 
 
 async def with_sale(env, sale_id):
@@ -248,6 +248,8 @@ async def command(request: Request, sale_id: PositiveInt, body: Command):
                 await sale.update(env.models.sale(amount_paid=body.amount), fields=["amount_paid"])
                 changes["payment_reference"] = body.reference
             if isinstance(body, AcceptResult):
+                if order.bundle_id:
+                    raise HTTPException(409, "MOROZ_BUNDLE_REQUIRES_ASSEMBLY")
                 result = await env.models.attachment.search_one(filter=[
                     ("id", "=", body.attachment_id), ("res_model", "=", "sales"),
                     ("res_id", "=", sale_id), ("public", "=", False), ("mimetype", "=", "video/mp4"),

@@ -22,13 +22,14 @@ const states = {
 
 type Order = { id: number; sale_id: number; state: keyof typeof states; materials_ready?: boolean; from_messenger?: boolean;
   qr_state?: 'idle' | 'sending' | 'sent' | 'uncertain'; receipt_id?: number; result_id?: number; delivery_state?: string;
-  circle_id?: number; circle_state?: string };
+  circle_id?: number; circle_state?: string; is_bundle?: boolean };
+type Scene = { id: number; position: number; story: string; active: boolean; materials_ready: boolean; result_id?: number };
 type Variant = {
   id: number; kind: 'frame' | 'voice'; state: string; publication: string;
   selected: boolean; attachment_id?: number;
 };
 
-type Generation = { id: number; model: string; provider: string; generation_type: string; status: string };
+type Generation = { id: number; model: string; provider: string; generation_type: string; status: string; scene_id?: number };
 const generationStates: Record<string, string> = {
   submitting: 'Передаётся', running: 'В работе', done: 'Готово',
   failed: 'Ошибка', unknown: 'Требует проверки',
@@ -50,6 +51,12 @@ const api = crudApi.injectEndpoints({
     }),
     morozGenerations: build.query<{ data: Generation[] }, number>({
       query: saleId => `/moroz-orders/by-sale/${saleId}/generations`,
+    }),
+    morozScenes: build.query<{ data: Scene[] }, number>({
+      query: saleId => `/moroz-orders/by-sale/${saleId}/scenes`,
+    }),
+    morozAssemble: build.mutation<Order, number>({
+      query: saleId => ({ url: `/moroz-orders/by-sale/${saleId}/assemble`, method: 'POST' }),
     }),
     morozVariants: build.query<{ data: Variant[] }, number>({
       query: saleId => `/moroz-orders/by-sale/${saleId}/variants`,
@@ -110,6 +117,10 @@ function MorozOrderPanel() {
   const variants = api.useMorozVariantsQuery(saleId, {
     skip: !operator || !query.currentData, pollingInterval: 5000,
   });
+  const scenes = api.useMorozScenesQuery(saleId, {
+    skip: !operator || !query.currentData?.is_bundle, pollingInterval: 5000,
+  });
+  const [assemble, assembly] = api.useMorozAssembleMutation();
   const [stageFrame, staging] = api.useMorozStageFrameMutation();
   const [publishVariant, publication] = api.useMorozPublishVariantMutation();
   const [accept, acceptance] = api.useMorozAcceptGenerationMutation();
@@ -191,13 +202,30 @@ function MorozOrderPanel() {
             Перевести в производство
           </Button>
         )}
+        {scenes.currentData?.data.length ? (
+          <Stack gap={4}>
+            <Text fw={500}>Сцены комплекта</Text>
+            {scenes.currentData.data.map(scene => (
+              <Group key={scene.id} justify="space-between">
+                <Text size="sm">Сцена {scene.position} · {scene.story}</Text>
+                <Text size="sm">{scene.result_id ? 'Принята' : scene.materials_ready ? 'Материалы получены' : 'Ждём материалы'}</Text>
+              </Group>
+            ))}
+            {order.state === 'production' && scenes.currentData.data.every(scene => scene.result_id) && (
+              <Button loading={assembly.isLoading}
+                onClick={() => void assemble(saleId).unwrap().catch(() => undefined).finally(() => query.refetch())}>
+                Собрать общий фильм
+              </Button>
+            )}
+          </Stack>
+        ) : null}
         {jobs.currentData?.data.length ? (
           <Stack gap={4}>
             <Text fw={500}>Генерации</Text>
             {jobs.currentData.data.map(job => (
               <Group key={job.id} justify="space-between">
                 <Text component={Link} to={`/video_generation/${job.id}`} size="sm">
-                  #{job.id} · {job.model} · {generationStates[job.status] ?? job.status}
+                  #{job.id}{job.scene_id ? ` · сцена ${scenes.currentData?.data.find(scene => scene.id === job.scene_id)?.position ?? '…'}` : ''} · {job.model} · {generationStates[job.status] ?? job.status}
                 </Text>
                 {order.state === 'production' && operator && job.generation_type === 'image' && job.status === 'done' && (
                   <Button size="xs" variant="light" disabled={staging.isLoading}
@@ -210,7 +238,7 @@ function MorozOrderPanel() {
                   <Button size="xs" variant="light" disabled={acceptance.isLoading}
                     onClick={() => void accept({ saleId, generationId: job.id }).unwrap()
                       .catch(() => undefined).finally(() => query.refetch())}>
-                    Выбрать финальным
+                    {job.scene_id ? 'Принять сцену' : 'Выбрать финальным'}
                   </Button>
                 )}
               </Group>
@@ -277,7 +305,7 @@ function MorozOrderPanel() {
         {(order.delivery_state === 'sending' || order.delivery_state === 'uncertain') && (
           <Alert color="orange">Доставка видео не подтверждена. Проверьте переписку.</Alert>
         )}
-        {(command.isError || qrMutation.isError || acceptance.isError || staging.isError || publication.isError || delivery.isError || circleDelivery.isError) && <Alert color="red">Не удалось применить действие. Обновите продажу и проверьте её состояние.</Alert>}
+        {(command.isError || qrMutation.isError || acceptance.isError || staging.isError || publication.isError || delivery.isError || circleDelivery.isError || assembly.isError) && <Alert color="red">Не удалось применить действие. Обновите продажу и проверьте её состояние.</Alert>}
       </Stack>
     </Paper>
   );

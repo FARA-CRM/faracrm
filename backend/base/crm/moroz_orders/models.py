@@ -22,6 +22,8 @@ class MorozOrder(AuditMixin, DotModel):
         ],
         required=True, default="materials", index=True,
     )
+    bundle_id: "MorozBundle | None" = Many2one(lambda: env.models.moroz_bundle, ondelete="restrict")
+    active_scene_id: "MorozScene | None" = Many2one(lambda: env.models.moroz_scene, ondelete="set null")
     story_id: "MorozStory | None" = Many2one(lambda: env.models.moroz_story, ondelete="restrict")
     channel_id: "MorozChannel | None" = Many2one(lambda: env.models.moroz_channel, ondelete="restrict")
     chat_id: "Chat | None" = Many2one(lambda: env.models.chat, index=True, ondelete="restrict")
@@ -100,6 +102,7 @@ class MorozMaterial(AuditMixin, DotModel):
 
     id: int = Integer(primary_key=True)
     order_id: MorozOrder = Many2one(lambda: env.models.moroz_order, required=True, index=True, ondelete="cascade")
+    scene_id: "MorozScene | None" = Many2one(lambda: env.models.moroz_scene, ondelete="cascade")
     source_id: "Attachment" = Many2one(lambda: env.models.attachment, required=True, unique=True, ondelete="cascade")
     attachment_id: "Attachment" = Many2one(lambda: env.models.attachment, required=True, ondelete="cascade")
 
@@ -116,6 +119,7 @@ class MorozVariant(AuditMixin, DotModel):
 
     id: int = Integer(primary_key=True)
     order_id: MorozOrder = Many2one(lambda: env.models.moroz_order, required=True, index=True, ondelete="cascade")
+    scene_id: "MorozScene | None" = Many2one(lambda: env.models.moroz_scene, ondelete="cascade")
     key: str = Char(max_length=100, required=True, unique=True, copy=False)
     kind: str = Selection(options=[("frame", "Кадр"), ("voice", "Озвучка")], required=True)
     state: str = Selection(
@@ -130,3 +134,27 @@ class MorozVariant(AuditMixin, DotModel):
         required=True, default="idle",
     )
     selected: bool = Boolean(default=False, copy=False)
+
+
+class MorozBundle(AuditMixin, DotModel):
+    __table__ = "moroz_bundle"
+
+    id: int = Integer(primary_key=True)
+    name: str = Char(max_length=100, required=True)
+    code: str = Char(max_length=32, required=True, unique=True)
+    first_story_id: MorozStory = Many2one(lambda: env.models.moroz_story, required=True, ondelete="restrict")
+    second_story_id: MorozStory = Many2one(lambda: env.models.moroz_story, required=True, ondelete="restrict")
+    first_price: float = Decimal(16, 2, required=True)
+    second_price: float = Decimal(16, 2, required=True)
+    active: bool = Boolean(default=True)
+
+
+class MorozScene(AuditMixin, DotModel):
+    __table__ = "moroz_scene"
+
+    id: int = Integer(primary_key=True)
+    order_id: MorozOrder = Many2one(lambda: env.models.moroz_order, required=True, index=True, ondelete="cascade")
+    story_id: MorozStory = Many2one(lambda: env.models.moroz_story, required=True, ondelete="restrict")
+    position: int = Integer(required=True)
+    materials_ready: bool = Boolean(default=False)
+    result_id: "Attachment | None" = Many2one(lambda: env.models.attachment, ondelete="restrict")

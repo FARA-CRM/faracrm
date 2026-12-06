@@ -5,13 +5,14 @@ from urllib.parse import urlsplit
 
 from backend.base.crm.users.models.users import SYSTEM_USER_ID
 from .creative import choose_variant
+from .bundles import BUNDLE_FIELDS, scenario_prompt, scene_for, start_bundle
 from .media import load_private_file, picture_info, receipt_info
 from .payment import payment_instructions
 
 CODE = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
 ACTIVE = ("story", "materials", "payment", "paid", "production", "ready")
 ORDER_FIELDS = ["id", "sale_id", "state", "story_id", "materials_ready",
-                "qr_state", "qr_amount", "receipt_id", "receipt_pending", "external_chat_key"]
+                "qr_state", "qr_amount", "receipt_id", "receipt_pending", "external_chat_key", "bundle_id", "active_scene_id"]
 STORY_FIELDS = ["id", "code", "name", "description", "product_id"]
 
 
@@ -40,6 +41,10 @@ async def available_stories(models):
 
 async def choices(models):
     lines = [f"/story {story.code} — {story.name}" async for story, _ in available_stories(models)]
+    bundles = await models.moroz_bundle.sudo().search(
+        filter=[("active", "=", True)], fields=BUNDLE_FIELDS, limit=10,
+    )
+    lines.extend(f"/bundle {bundle.code} — {bundle.name}" for bundle in bundles if CODE.fullmatch(bundle.code))
     return "Выберите сюжет командой:\n" + "\n".join(lines) if lines else "Доступных сюжетов пока нет."
 
 
@@ -80,6 +85,11 @@ async def order_request(ctx, channel, text, db):
             return await choices(models)
         if order.state == "payment" and order.qr_state == "sent":
             return "Чек уже принят, оператор его проверит." if order.receipt_id else payment_instructions(order.qr_amount)
+        if order.bundle_id and order.active_scene_id and order.state in ("materials", "production"):
+            scene = await scene_for(ctx.env, order, order.active_scene_id.id)
+            if not scene.materials_ready:
+                story = await models.moroz_story.sudo().search_one(filter=[("id", "=", scene.story_id.id)], fields=["name"])
+                return scenario_prompt(scene, story.name)
         if order.state == "materials" and not order.materials_ready:
             return "Заявка открыта. Пришлите фото. Когда всё загрузите, отправьте /done."
         return "Заявка уже принята. Мы сообщим, когда будет следующий шаг."
@@ -122,6 +132,14 @@ async def order_request(ctx, channel, text, db):
             return "Чек принят. Оператор проверит оплату."
         return "Не удалось принять чек. Приложите JPG, PNG или PDF до 8 МБ."
 
+    if text.startswith("/bundle "):
+        if order.state != "story":
+            return "Сюжет уже выбран. Для изменения напишите в приёмную."
+        parts = text.split()
+        if len(parts) != 2 or not CODE.fullmatch(parts[1]):
+            return await choices(models)
+        return await start_bundle(ctx, order, parts[1])
+
     if text.startswith("/story"):
         if order.state != "story":
             return "Сюжет уже выбран. Для изменения напишите в приёмную."
@@ -155,15 +173,24 @@ async def order_request(ctx, channel, text, db):
             "Пришлите фото JPG или PNG до 8 МБ. Когда всё загрузите, отправьте /done.",
         ])[:3900]
 
-    if order.state != "materials" or order.materials_ready:
+    scene = None
+    if order.bundle_id and order.active_scene_id and order.state in ("materials", "production"):
+        scene = await scene_for(ctx.env, order, order.active_scene_id.id)
+    if not (scene and not scene.materials_ready) and (order.state != "materials" or order.materials_ready):
         return "Материалы уже переданы оператору." if text == "/done" else None
     if text == "/done":
-        if not await models.moroz_material.sudo().search_one(filter=[("order_id", "=", order.id)], fields=["id"]):
+        if not await models.moroz_material.sudo().search_one(
+            filter=[("order_id", "=", order.id), ("scene_id", "=", scene.id if scene else None)], fields=["id"],
+        ):
             return "Сначала пришлите хотя бы одно фото JPG или PNG."
+        if scene:
+            await scene.sudo().update(models.moroz_scene(materials_ready=True), fields=["materials_ready"])
+            if scene.position == 2:
+                return "Материалы второй сцены приняты. Повторно платить не нужно."
         await order.sudo().update(orders(materials_ready=True), fields=["materials_ready"])
         return "Материалы приняты. Оператор проверит их и сообщит, как оплатить заказ."
     if ctx.attachments_payload:
-        count = await store_photos(ctx, order)
+        count = await store_photos(ctx, order, scene)
         return f"Принято фото: {count}. Можно прислать ещё или отправить /done." if count else (
             "Фото не добавлено. Проверьте формат JPG/PNG, размер до 8 МБ и лимит 5 фото."
         )
@@ -178,10 +205,10 @@ def public_link(value):
         return False
 
 
-async def store_photos(ctx, order):
+async def store_photos(ctx, order, scene=None):
     models = ctx.env.models
     materials = models.moroz_material
-    current = await materials.sudo().search(filter=[("order_id", "=", order.id)], fields=["id"], limit=5)
+    current = await materials.sudo().search(filter=[("order_id", "=", order.id), ("scene_id", "=", scene.id if scene else None)], fields=["id"], limit=5)
     count = 0
     for entry in ctx.attachments_payload:
         if len(current) + count >= 5:
@@ -192,10 +219,10 @@ async def store_photos(ctx, order):
             continue
         ext, mime = image
         target = await models.attachment.sudo().create(payload=models.attachment(
-            name=f"photo-{len(current) + count + 1}.{ext}", mimetype=mime, content=data,
+            name=(f"scene-{scene.position}-" if scene else "") + f"photo-{len(current) + count + 1}.{ext}", mimetype=mime, content=data,
             res_model="sales", res_id=order.sale_id.id, public=False,
         ))
-        await materials.sudo().create(payload=materials(order_id=order.id, source_id=entry["id"], attachment_id=target))
+        await materials.sudo().create(payload=materials(order_id=order.id, scene_id=scene.id if scene else None, source_id=entry["id"], attachment_id=target))
         count += 1
     return count
 
@@ -204,7 +231,7 @@ async def handle_incoming(ctx):
     text = (ctx.adapter.text or "").strip()
     if not ctx.author_partner_id or not ctx.lead_id or not is_direct(ctx):
         return
-    if text not in ("/video", "/done", "/receipt") and not text.startswith(("/story", "/frame ", "/voice ")) and not ctx.attachments_payload:
+    if text not in ("/video", "/done", "/receipt") and not text.startswith(("/story", "/bundle ", "/frame ", "/voice ")) and not ctx.attachments_payload:
         return
     models = ctx.env.models
     channel = await models.moroz_channel.sudo().search_one(

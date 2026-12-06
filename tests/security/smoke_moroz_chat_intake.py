@@ -63,7 +63,7 @@ def qr_sample():
 
 
 
-def payment(stand, cash, operator, sale_id, event_path, event, account, stamp, suffix, kind, chat_id):
+def payment(stand, cash, operator, sale_id, event_path, event, account, stamp, suffix, kind, chat_id, amount=700):
     qr = qr_sample()
     file = {"name": "fixture-payment-qr.png", "mimetype": "image/png", "size": len(qr)}
     upload = stand.post("/attachments/uploads", file)
@@ -81,7 +81,7 @@ def payment(stand, cash, operator, sale_id, event_path, event, account, stamp, s
     assert stand.post(base + "/payment-qr", {"attachment_id": attachment}) == sent
     chat = stand.call(f"/chats/{chat_id}/messages")["data"]
     assert sum("по QR" in row.get("body", "") and bool(row.get("attachments")) for row in chat) == 1
-    proof = {"type": "confirm_payment", "amount": 700, "reference": f"fixture-{kind}-{suffix}"}
+    proof = {"type": "confirm_payment", "amount": amount, "reference": f"fixture-{kind}-{suffix}"}
     expect_error(403, lambda: operator.post(base + "/commands", proof))
     expect_error(409, lambda: cash.post(base + "/commands", proof))
     stand.post(event_path, event(6, account, stamp, photo=True))
@@ -93,13 +93,13 @@ def payment(stand, cash, operator, sale_id, event_path, event, account, stamp, s
     assert received["receipt_id"] and received["state"] == "payment"
     receipt, = stand.search("attachments", ["id", "public", "res_model", "res_id"], id=received["receipt_id"])
     assert receipt["public"] is False and receipt["res_model"] == "sales" and receipt["res_id"] == sale_id
-    expect_error(409, lambda: cash.post(base + "/commands", {**proof, "amount": 699}))
+    expect_error(409, lambda: cash.post(base + "/commands", {**proof, "amount": amount - 1}))
     paid = cash.post(base + "/commands", proof)
     assert paid["state"] == "paid"
     assert cash.post(base + "/commands", proof) == paid
     sale, = stand.search("sales", ["id", "amount_paid"], id=sale_id)
-    assert float(sale["amount_paid"]) == 700
-    print(f"{kind}: sale {sale_id}, QR sent once, private receipt {received['receipt_id']}, confirmed 700")
+    assert float(sale["amount_paid"]) == amount
+    print(f"{kind}: sale {sale_id}, QR sent once, private receipt {received['receipt_id']}, confirmed {amount}")
 
 
 
