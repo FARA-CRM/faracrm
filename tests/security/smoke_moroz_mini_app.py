@@ -85,6 +85,23 @@ def verify(config):
         assert len(operator.search("moroz_order", ["id"], channel_id=slot["channel_id"])) == 2
         orders = guest.post(ROUTE, data)["orders"]
         assert {item["id"] for item in orders} == {str(draft_sale), slot["legacy_id"]}, orders
+        support = {**data, "action": "support", "topic": "support_order",
+                   "text": "Тестовое обращение из Mini App", "request_id": token_hex(16)}
+        expected_support = [{"direction": "incoming", "text": "Вопрос по заказу\n\nТестовое обращение из Mini App"}]
+        assert guest.post(ROUTE, support)["messages"] == expected_support
+        assert guest.post(ROUTE, support)["messages"] == expected_support
+        assert guest.post(ROUTE, {**data, "action": "support_list", "init_data": sign(key, slot["user"] + 1)}) == {"messages": []}
+        sale, = operator.search("sales", ["partner_id"], id=draft_sale)
+        chat_id = operator.post(f"/partners/{sale['partner_id']['id']}/chat", {})["chat_id"]
+        messages_url = f"/chats/{chat_id}/messages"
+        inbound, = [message for message in operator.call(messages_url)["data"]
+                    if message["body"] == expected_support[0]["text"]]
+        connector, = operator.search("moroz_channel", ["connector_id"], id=slot["channel_id"])
+        operator.post(messages_url, {"body": "Ответ оператора", "parent_id": inbound["id"],
+                                     "connector_id": connector["connector_id"]["id"]})
+        assert guest.post(ROUTE, {**data, "action": "support_list"})["messages"] == [
+            *expected_support, {"direction": "outgoing", "text": "Ответ оператора"},
+        ]
         qr_attachment = upload(operator, draft_sale, "test-qr.png", "image/png", qr_sample())
         draft = {**data, "id": str(draft_sale)}
         encoded = b64encode(qr_sample()).decode()

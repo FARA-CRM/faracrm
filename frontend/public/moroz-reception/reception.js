@@ -139,6 +139,48 @@ async function showMedia(order, kind, controls) {
   controls.append(link);
 }
 
+async function showSupport() {
+  const { messages: history } = await api('support_list');
+  const threads = history.map(message => {
+    const card = element('article', null, 'card');
+    card.append(element('h2', message.direction === 'incoming' ? 'Вы' : 'Оператор'),
+      element('p', message.text, 'support-text'));
+    return card;
+  });
+  const form = element('form', null, 'card controls');
+  const topic = element('select');
+  const options = [['support', 'Вопрос в приёмную'], ['support_order', 'Вопрос по заказу'],
+    ['support_custom', 'Свой сюжет'], ['support_night', 'Ночной визит'], ['support_gift', 'Подарок под ёлкой']];
+  for (const [value, label] of options) {
+    const option = element('option', label);
+    option.value = value;
+    topic.append(option);
+  }
+  const topicLabel = element('label', 'Тема', 'controls');
+  topicLabel.append(topic);
+  const text = element('textarea');
+  text.required = true;
+  text.maxLength = 3500;
+  text.rows = 4;
+  const textLabel = element('label', 'Сообщение', 'controls');
+  textLabel.append(text);
+  let requestId = crypto.randomUUID();
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    if (!text.value.trim()) return;
+    void run(async () => {
+      await api('support', { topic: topic.value, text: text.value.trim(), request_id: requestId });
+      requestId = crypto.randomUUID();
+      text.value = '';
+      await showSupport();
+    });
+  });
+  const submit = element('button', 'Отправить оператору');
+  submit.type = 'submit';
+  form.append(topicLabel, textLabel, submit);
+  view([form, ...threads]);
+}
+
 function variantControls(order, controls) {
   const section = element('section', null, 'controls');
   section.append(element('h3', 'Кадр и озвучка'));
@@ -196,5 +238,6 @@ if (!launch) {
   workspace.hidden = false;
   document.querySelector('#orders').addEventListener('click', () => void run(showOrders));
   document.querySelector('#catalog').addEventListener('click', () => void run(showCatalog));
+  document.querySelector('#support').addEventListener('click', () => void run(showSupport));
   void run(showOrders);
 }

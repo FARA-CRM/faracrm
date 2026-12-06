@@ -36,19 +36,32 @@ STATUS = {
 WRITE_ACTIONS = {"input", "materials_done", "proof", "choice"}
 
 
+SUPPORT_TOPICS = {
+    "support": "Вопрос в приёмную",
+    "support_custom": "Свой сюжет",
+    "support_night": "Ночной визит",
+    "support_gift": "Подарок под ёлкой",
+    "support_order": "Вопрос по заказу",
+}
+
+
 class Launch(BaseModel, extra="forbid"):
     platform: Literal["telegram", "max"]
     init_data: Annotated[str, StringConstraints(min_length=1, max_length=16000)]
-    action: Literal["catalog", "list", "detail", "media", "start", "input", "materials_done", "proof", "choice"] = "list"
+    action: Literal["catalog", "list", "detail", "media", "start", "input", "materials_done", "proof", "choice", "support", "support_list"] = "list"
     id: Annotated[str, StringConstraints(pattern=r"^(?:[1-9][0-9]{0,18}|[A-F0-9]{10})$")] | None = None
     kind: Literal["video", "qr", "frame", "voice"] | None = None
     item: PositiveInt | None = None
     story: Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9-]{0,31}$")] | None = None
     file: Annotated[str, StringConstraints(min_length=1, max_length=((MAX_IMAGE + 2) // 3) * 4)] | None = None
 
+    topic: Literal["support", "support_custom", "support_night", "support_gift", "support_order"] | None = None
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=3500)] | None = None
+    request_id: Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9_-]{16,64}$")] | None = None
+
     @model_validator(mode="after")
     def require_target(self):
-        if (self.action not in ("catalog", "list", "start")) != (self.id is not None):
+        if (self.action not in ("catalog", "list", "start", "support", "support_list")) != (self.id is not None):
             raise ValueError("An order ID is required only for an existing order")
         if (self.action == "start") != (self.story is not None):
             raise ValueError("A new order requires a story")
@@ -60,6 +73,9 @@ class Launch(BaseModel, extra="forbid"):
             raise ValueError("Only a frame or voice may be selected")
         if (self.action in ("input", "proof")) != (self.file is not None):
             raise ValueError("A photo or receipt upload requires a file")
+        fields = (self.topic, self.text, self.request_id)
+        if (self.action == "support" and not all(fields)) or (self.action != "support" and any(fields)):
+            raise ValueError("A support request requires a topic, text and request ID")
         return self
 
 
@@ -234,6 +250,75 @@ async def customer_catalog(models, channel, kind):
     return {"catalog": items}
 
 
+async def support_history(db, route):
+    rows = await db.execute("""
+        WITH requests AS (
+            SELECT message.id, message.body
+            FROM moroz_support_message AS entry
+            JOIN chat_message AS message ON message.id=entry.message_id
+            WHERE entry.partner_id=%s AND message.chat_id=%s AND message.connector_id=%s
+              AND message.author_partner_id=entry.partner_id AND NOT message.is_deleted
+        ), messages AS (
+            SELECT id, body, 'incoming' AS direction FROM requests
+            UNION ALL
+            SELECT reply.id, reply.body, 'outgoing' AS direction
+            FROM chat_message AS reply JOIN requests ON reply.parent_id=requests.id
+            WHERE reply.chat_id=%s AND reply.connector_id=%s AND reply.author_user_id IS NOT NULL
+              AND reply.message_type='comment' AND NOT reply.is_deleted AND NOT reply.send_failed
+              AND EXISTS(SELECT 1 FROM chat_external_message AS sent
+                         WHERE sent.message_id=reply.id AND sent.connector_id=reply.connector_id)
+        )
+        SELECT * FROM messages ORDER BY id DESC LIMIT 50
+    """, (route["partner_id"], route["chat_id"], route["connector_id"], route["chat_id"], route["connector_id"]))
+    return [{"direction": row["direction"], "text": row["body"]} for row in reversed(rows)]
+
+
+async def post_support(env, route, body):
+    models = env.models
+    requests = models.moroz_support_message.sudo()
+    key = sha256(f"{route['channel_id']}:{route['partner_id']}:{body.request_id}".encode()).hexdigest()
+    if await requests.search_one(filter=[("request_key", "=", key)], fields=["id"]):
+        return
+    lead = await models.lead.sudo().search_one(
+        filter=[("active", "=", True), ("partner_id", "=", route["partner_id"]),
+                ("connector_id", "=", route["connector_id"])], fields=["id"], sort="id", order="DESC",
+    )
+    partner = await models.partner.sudo().search_one(filter=[("id", "=", route["partner_id"])], fields=["name"])
+    await models.chat(id=route["chat_id"]).sudo().reactivate()
+    message = await models.chat_message.sudo().post_message(
+        chat_id=route["chat_id"], author_partner_id=route["partner_id"], connector_id=route["connector_id"],
+        lead_id=lead.id if lead else None, body="\n\n".join((SUPPORT_TOPICS[body.topic], body.text)),
+    )
+    await requests.create(payload=models.moroz_support_message(
+        request_key=key, partner_id=route["partner_id"], message_id=message.id,
+    ))
+    payload = message.serialize_for_ws(
+        author={"id": route["partner_id"], "name": partner.name, "type": "partner"}, attachments=[],
+        author_partner_id=route["partner_id"], partner_id=route["partner_id"], lead_id=lead.id if lead else None,
+    )
+    await env.apps.chat.chat_manager.send_to_chat(
+        chat_id=route["chat_id"],
+        message={"type": "new_message", "chat_id": route["chat_id"], "message": payload, "external": True},
+    )
+
+
+async def customer_support(env, channel, kind, user, body):
+    route_query = f"{OWNED_ROUTE} LIMIT 2"
+    async with env.apps.db.get_transaction() as db:
+        routes = await db.execute(route_query, (channel, kind, user))
+        if len(routes) != 1:
+            if body.action == "support_list" and not routes:
+                return {"messages": []}
+            raise HTTPException(409, "MOROZ_MINI_APP_OPEN_BOT_CHAT")
+        route = routes[0]
+        if body.action == "support":
+            await db.execute("SELECT pg_advisory_xact_lock(%s, %s)", (84152, route["chat_id"]))
+            if await db.execute(route_query, (channel, kind, user)) != routes:
+                raise HTTPException(409, "MOROZ_MINI_APP_CHAT_CHANGED")
+            await post_support(env, route, body)
+        return {"messages": await support_history(db, route)}
+
+
 async def start_order(env, db, channel, kind, user, code):
     route_query = f"{OWNED_ROUTE} LIMIT 2"
     routes = await db.execute(route_query, (channel, kind, user))
@@ -387,6 +472,8 @@ async def mini_app_orders(request: Request, body: Launch):
     env = request.app.state.env
     if body.action == "catalog":
         return JSONResponse(await customer_catalog(env.models, channel, kind), headers=NO_CACHE)
+    if body.action in ("support", "support_list"):
+        return JSONResponse(await customer_support(env, channel, kind, user, body), headers=NO_CACHE)
     data, media = attachment_content(body)
     order_key = body.id if body.action != "list" else None
     async with env.apps.db.get_transaction() as db:

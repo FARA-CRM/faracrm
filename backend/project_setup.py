@@ -300,7 +300,7 @@ from backend.base.crm.partners.app import PartnersApp
 from backend.base.crm.sales.app import SalesApp
 from backend.base.crm.moroz_orders.app import MorozOrdersApp
 from backend.base.crm.moroz_orders.models import (
-    MorozBundle, MorozChannel, MorozIncomingEvent, MorozMaterial, MorozOrder, MorozScene, MorozStory, MorozStoryExample, MorozVariant,
+    MorozBundle, MorozChannel, MorozIncomingEvent, MorozMaterial, MorozOrder, MorozScene, MorozStory, MorozStoryExample, MorozSupportMessage, MorozVariant,
 )
 from backend.base.crm.products.app import ProductsApp
 from backend.base.crm.company.app import CompanyApp
@@ -408,6 +408,7 @@ class Models(ModelsCore, ExtensibleMixin):
     moroz_channel = MorozChannel
     moroz_incoming_event = MorozIncomingEvent
     moroz_material = MorozMaterial
+    moroz_support_message = MorozSupportMessage
     moroz_story = MorozStory
     moroz_story_example = MorozStoryExample
     moroz_variant = MorozVariant

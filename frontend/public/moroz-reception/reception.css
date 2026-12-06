@@ -27,3 +27,6 @@ input { max-width: 100%; font: inherit; }
 img, video { display: block; max-width: 100%; border-radius: .6rem; }
 .price { font-weight: 650; }
 [hidden] { display: none !important; }
+
+textarea, select { font: inherit; max-width: 100%; }
+.support-text { white-space: pre-wrap; overflow-wrap: anywhere; }

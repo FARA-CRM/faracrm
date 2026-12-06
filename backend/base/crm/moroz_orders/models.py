@@ -118,6 +118,15 @@ class MorozMaterial(AuditMixin, DotModel):
     attachment_id: "Attachment" = Many2one(lambda: env.models.attachment, required=True, ondelete="cascade")
 
 
+class MorozSupportMessage(AuditMixin, DotModel):
+    __table__ = "moroz_support_message"
+
+    id: int = Integer(primary_key=True)
+    request_key: str = Char(max_length=64, required=True, unique=True, copy=False)
+    partner_id: "Partner" = Many2one(lambda: env.models.partner, required=True, ondelete="cascade")
+    message_id: "ChatMessage" = Many2one(lambda: env.models.chat_message, required=True, unique=True, ondelete="cascade")
+
+
 class MorozIncomingEvent(DotModel):
     __table__ = "moroz_incoming_event"
 
