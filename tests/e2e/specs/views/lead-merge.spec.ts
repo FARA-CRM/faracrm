@@ -46,7 +46,9 @@ test('merge duplicate leads, move orders and archive the duplicate', async ({
     await row.getByRole('checkbox').check();
   }
   await page.getByRole('button', { name: 'Actions', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Объединить лиды' }).click();
+  const mergeAction = page.getByRole('menuitem', { name: 'Объединить лиды' });
+  await expect(mergeAction.locator('svg')).toBeVisible();
+  await mergeAction.click();
   const dialog = page.getByRole('dialog', { name: 'Объединить лиды' });
   await dialog.getByLabel('Основной лид').click();
   await page.getByRole('option', { name: new RegExp(primaryName) }).click();

@@ -1,3 +1,4 @@
+import { IconGitMerge } from '@tabler/icons-react';
 import { Field } from '@/components/List/Field';
 import { List } from '@/components/List/List';
 import ColorCell from '@/components/ListCells/ColorCell';
@@ -22,7 +23,10 @@ export function ViewListLeads() {
     <>
     <List<LeadRecord> model="leads" order="desc" sort="id"
       selectionActions={isAdmin ? [{
-        label: t('merge.title'), minSelection: 2, run: setMergeRecords,
+        label: t('merge.title'),
+        minSelection: 2,
+        icon: <IconGitMerge size={16} aria-hidden />,
+        run: setMergeRecords,
       }] : undefined}>
       <Field name="id" label={t('leads.id')} />
       <Field name="name" label={t('leads.name')} />

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { ReactNode } from 'react';
 import { Menu, Button, rem } from '@mantine/core';
 import {
   IconTrash,
@@ -13,6 +14,7 @@ import { MassActionModal } from './MassActionModal';
 export type SelectionAction = {
   label: string;
   minSelection: number;
+  icon?: ReactNode;
   run: (records: FaraRecord[]) => void;
 };
 
@@ -80,7 +82,10 @@ export function Actions({
             <>
               <Menu.Label>Массовые действия</Menu.Label>
               {availableActions.map(action => (
-                <Menu.Item key={action.label} onClick={() => action.run(selectedIds)}>
+                    <Menu.Item
+                  key={action.label}
+                  leftSection={action.icon}
+                  onClick={() => action.run(selectedIds)}>
                   {action.label}
                 </Menu.Item>
               ))}
