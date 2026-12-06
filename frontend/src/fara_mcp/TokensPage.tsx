@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  Alert, Badge, Button, CopyButton, Group, Loader, Menu, Modal, MultiSelect,
+  Alert, Badge, Button, CopyButton, Group, Loader, Modal, MultiSelect,
   NumberInput, Paper, PasswordInput, Select, Stack, Table, Tabs, Text, TextInput, Title,
 } from '@mantine/core';
 import { useForm } from '@mantine/form';
@@ -25,6 +25,7 @@ function Tokens({ adminToken }: { adminToken: string }) {
   const [issueError, setIssueError] = useState(false);
   const [revoking, setRevoking] = useState<McpToken | null>(null);
   const [revokeError, setRevokeError] = useState(false);
+  const [selectedApps, setSelectedApps] = useState<string[]>([]);
   const [search, setSearch] = useState('');
   const [selectedOwner, setSelectedOwner] = useState<{ value: string; label: string }>();
   const [ownerQuery] = useDebouncedValue(search.trim(), 250);
@@ -65,9 +66,23 @@ function Tokens({ adminToken }: { adminToken: string }) {
   const formatDate = (value: string | null) =>
     value ? new Date(value).toLocaleString(i18n.language) : '—';
 
-  const openIssue = (names: string[]) => {
+  const selectApps = (codes: string[]) => {
+    setSelectedApps(codes);
+    const names = groups.flatMap(([code, group]) =>
+      codes.includes(code) ? group.tools.map(tool => tool.name) : [],
+    );
+    form.setFieldValue('tools', [...new Set(names)]);
+  };
+
+  const selectAllTools = () => {
+    setSelectedApps([]);
+    form.setFieldValue('tools', allToolNames);
+  };
+
+  const openIssue = (appCode?: string) => {
     form.reset();
-    form.setFieldValue('tools', names);
+    if (appCode) selectApps([appCode]);
+    else selectAllTools();
     setSearch('');
     setSelectedOwner(undefined);
     setIssueError(false);
@@ -123,7 +138,7 @@ function Tokens({ adminToken }: { adminToken: string }) {
         <Button
           leftSection={<IconPlus size={18} />}
           disabled={!tools.data?.length || !tokens.isSuccess}
-          onClick={() => openIssue(allToolNames)}>
+          onClick={() => openIssue()}>
           {t('issue')}
         </Button>
       </Group>
@@ -145,7 +160,7 @@ function Tokens({ adminToken }: { adminToken: string }) {
                       <Title order={3}>{group.name}</Title>
                       <Text size="sm" c="dimmed">{code}</Text>
                     </div>
-                    <Button variant="light" onClick={() => openIssue(group.tools.map(tool => tool.name))}>
+                    <Button variant="light" onClick={() => openIssue(code)}>
                       {t('issueForApp')}
                     </Button>
                   </Group>
@@ -238,21 +253,13 @@ function Tokens({ adminToken }: { adminToken: string }) {
                 form.setFieldValue('userId', value ?? '');
                 setSelectedOwner(value ? { value, label: option.label } : undefined);
               }} />
-            <Menu>
-              <Menu.Target>
-                <Button variant="light" size="compact-sm" style={{ alignSelf: 'flex-start' }}>
-                  {t('chooseSet')}
-                </Button>
-              </Menu.Target>
-              <Menu.Dropdown>
-                <Menu.Item onClick={() => form.setFieldValue('tools', allToolNames)}>{t('allTools')}</Menu.Item>
-                {groups.map(([code, group]) => (
-                  <Menu.Item key={code} onClick={() => form.setFieldValue('tools', group.tools.map(tool => tool.name))}>
-                    {group.name}
-                  </Menu.Item>
-                ))}
-              </Menu.Dropdown>
-            </Menu>
+            <MultiSelect label={t('applications')} description={t('applicationsHint')} searchable clearable
+              data={groups.map(([code, group]) => ({ value: code, label: group.name }))}
+              value={selectedApps} onChange={selectApps} />
+            <Button type="button" variant="subtle" size="compact-sm" style={{ alignSelf: 'flex-start' }}
+              onClick={selectAllTools}>
+              {t('allTools')}
+            </Button>
             <MultiSelect label={t('tools')} withAsterisk searchable
               data={groups.map(([, group]) => ({ group: group.name, items: group.tools.map(tool => tool.name) }))}
               {...form.getInputProps('tools')} />
