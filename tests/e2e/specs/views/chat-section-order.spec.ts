@@ -21,12 +21,15 @@ test('chat sections can be reordered and the first section becomes the default',
     .toHaveAccessibleName('Перетащить: Документы');
   // dnd-kit suppresses the click immediately following a pointer drop.
   await page.waitForTimeout(100);
+  await dialog.getByRole('switch', { name: 'Показывать: Сотрудники', exact: true }).press('Space');
+  await expect(dialog.getByRole('switch', { name: 'Показывать: Сотрудники', exact: true })).not.toBeChecked();
   await dialog.getByRole('button', { name: 'Сохранить', exact: true }).click();
   await expect(dialog).toBeHidden();
 
   await page.goto('/chat');
   await expect(page.getByRole('button', { name: 'Документы', exact: true }))
     .toHaveAttribute('data-active', 'true');
+  await expect(page.getByRole('button', { name: 'Сотрудники', exact: true })).toHaveCount(0);
   await page.reload();
   await expect(page.getByRole('button', { name: 'Документы', exact: true }))
     .toHaveAttribute('data-active', 'true');
@@ -43,15 +46,9 @@ test('the section order editor is available on mobile and can be cancelled', asy
   await main.getByRole('button', { name: 'Изменить порядок разделов', exact: true }).click();
 
   const dialog = page.getByRole('dialog', { name: 'Порядок разделов чата' });
-  const records = dialog.getByRole('button', { name: 'Перетащить: Документы' });
-  await records.focus();
-  await page.keyboard.press('Space');
-  await expect(page.getByRole('status')).toContainText('droppable area records');
-  await page.keyboard.press('ArrowUp');
-  await expect(page.getByRole('status')).toContainText('channels');
-  await page.keyboard.press('Space');
-  await expect(dialog.getByRole('button', { name: /^Перетащить:/ }).last())
-    .toHaveAccessibleName('Перетащить: Каналы');
+  const staffVisibility = dialog.getByRole('switch', { name: 'Показывать: Сотрудники', exact: true });
+  await staffVisibility.press('Space');
+  await expect(staffVisibility).not.toBeChecked();
   await dialog.getByRole('button', { name: 'Отмена', exact: true }).click();
   await expect(dialog).toBeHidden();
 
