@@ -15,6 +15,8 @@ const messages = {
   MOROZ_MINI_APP_FILE_INVALID: 'Проверьте формат и размер файла. Максимум 8 МБ.',
   MOROZ_MINI_APP_MATERIALS_CLOSED: 'Материалы уже переданы или достигнут лимит в пять фото.',
   MOROZ_MINI_APP_PAYMENT_NOT_READY: 'Подтверждение оплаты пока недоступно.',
+  MOROZ_VARIANT_ALREADY_SELECTED: 'Вариант уже подтверждён. Для изменения напишите оператору.',
+  MOROZ_VARIANT_NOT_FOUND: 'Вариант больше недоступен. Обновите заявку.',
   MOROZ_MIGRATION_HOLD: 'Заказ на сверке. Напишите оператору, если нужна помощь.',
 };
 
@@ -137,6 +139,34 @@ async function showMedia(order, kind, controls) {
   controls.append(link);
 }
 
+function variantControls(order, controls) {
+  const section = element('section', null, 'controls');
+  section.append(element('h3', 'Кадр и озвучка'));
+  const selected = new Set(order.variants.filter(item => item.selected).map(item => item.kind));
+  for (const item of order.variants) {
+    const row = element('div', null, 'controls card');
+    const label = item.kind === 'frame' ? 'Кадр' : 'Озвучка';
+    row.append(element('p', `${label} №${item.id}`));
+    const args = { id: order.id, kind: item.kind, item: item.id };
+    row.append(button('Посмотреть вариант', async () => {
+      const url = URL.createObjectURL(await api('media', args, true));
+      mediaUrls.add(url);
+      const preview = element(item.kind === 'frame' ? 'img' : 'audio');
+      preview.src = url;
+      if (item.kind === 'frame') preview.alt = `Кадр №${item.id}`;
+      else preview.controls = true;
+      row.append(preview);
+    }, true));
+    if (item.selected) row.append(element('p', 'Подтверждён'));
+    else if (!selected.has(item.kind)) row.append(button('Подтвердить', async () => {
+      showOrder((await api('choice', args)).order);
+    }));
+    section.append(row);
+  }
+  controls.append(section);
+}
+
+
 function showOrder(order) {
   const card = element('article', null, 'card');
   const controls = element('div', null, 'controls');
@@ -152,6 +182,7 @@ function showOrder(order) {
   }
   if (order.qr) controls.append(button('Показать QR', async () => showMedia(order, 'qr', controls)));
   if (order.accepts_proof) controls.append(uploadControl('Приложить чек', 'image/jpeg,image/png,application/pdf', order, 'proof'));
+  if (order.variants?.length) variantControls(order, controls);
   if (order.ready) controls.append(button('Получить видео', async () => showMedia(order, 'video', controls)));
   controls.append(button('Обновить статус', async () => showOrder((await api('detail', { id: order.id })).order), true));
   card.append(controls);

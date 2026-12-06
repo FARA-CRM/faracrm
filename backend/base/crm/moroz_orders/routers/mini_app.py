@@ -13,12 +13,13 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel, StringConstraints, model_validator
+from pydantic import BaseModel, PositiveInt, StringConstraints, model_validator
 
 from backend.base.crm.auth_token.app import AuthTokenApp
 
 from ..bundles import scene_for, start_bundle
 from ..chat_intake import ACTIVE, ORDER_FIELDS, available_stories, select_story
+from ..creative import select_variant
 from ..delivery import FILE_FIELDS, MAX_DELIVERY
 from ..media import MAX_IMAGE, load_private_file, picture_info, receipt_info
 
@@ -32,15 +33,16 @@ STATUS = {
     "paid": "Оплата подтверждена", "production": "Готовим видео", "ready": "Видео готово",
     "delivered": "Доставлено",
 }
-WRITE_ACTIONS = {"input", "materials_done", "proof"}
+WRITE_ACTIONS = {"input", "materials_done", "proof", "choice"}
 
 
 class Launch(BaseModel, extra="forbid"):
     platform: Literal["telegram", "max"]
     init_data: Annotated[str, StringConstraints(min_length=1, max_length=16000)]
-    action: Literal["catalog", "list", "detail", "media", "start", "input", "materials_done", "proof"] = "list"
+    action: Literal["catalog", "list", "detail", "media", "start", "input", "materials_done", "proof", "choice"] = "list"
     id: Annotated[str, StringConstraints(pattern=r"^(?:[1-9][0-9]{0,18}|[A-F0-9]{10})$")] | None = None
-    kind: Literal["video", "qr"] | None = None
+    kind: Literal["video", "qr", "frame", "voice"] | None = None
+    item: PositiveInt | None = None
     story: Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9-]{0,31}$")] | None = None
     file: Annotated[str, StringConstraints(min_length=1, max_length=((MAX_IMAGE + 2) // 3) * 4)] | None = None
 
@@ -50,8 +52,12 @@ class Launch(BaseModel, extra="forbid"):
             raise ValueError("An order ID is required only for an existing order")
         if (self.action == "start") != (self.story is not None):
             raise ValueError("A new order requires a story")
-        if (self.action == "media") != (self.kind is not None):
-            raise ValueError("A media request requires a kind")
+        if (self.action in ("media", "choice")) != (self.kind is not None):
+            raise ValueError("A media or choice request requires a kind")
+        if (self.kind in ("frame", "voice")) != (self.item is not None):
+            raise ValueError("A variant request requires an item")
+        if self.action == "choice" and self.kind not in ("frame", "voice"):
+            raise ValueError("Only a frame or voice may be selected")
         if (self.action in ("input", "proof")) != (self.file is not None):
             raise ValueError("A photo or receipt upload requires a file")
         return self
@@ -112,6 +118,33 @@ def available_media(row):
     return paid, ready, qr
 
 
+async def published_variants(models, row, paid, *, item=None, kind=None):
+    if not paid or row["migration_hold"] or row["state"] != "production" or (row["bundle_id"] and not row["scene_id"]):
+        return []
+    domain = [
+        ("order_id", "=", row["id"]), ("scene_id", "=", row["scene_id"]),
+        ("state", "=", "ready"), ("publication", "=", "sent"), ("attachment_id", "!=", None),
+    ]
+    if item is not None:
+        domain += [("id", "=", item), ("kind", "=", kind)]
+    return await models.moroz_variant.sudo().search(
+        filter=domain, fields=["id", "kind", "selected", "attachment_id"], limit=20,
+    )
+
+
+async def variant_media(models, row, paid, item, kind):
+    variants = await published_variants(models, row, paid, item=item, kind=kind)
+    if len(variants) == 1:
+        data = await load_private_file(models, variants[0].attachment_id.id, "sales", row["sale_id"])
+        if kind == "frame":
+            image = picture_info(data)
+            if image:
+                return Response(data, media_type=image[1], headers=NO_CACHE)
+        elif data and len(data) >= 4 and (data.startswith(b"ID3") or data[0] == 255 and data[1] & 224 == 224):
+            return Response(data, media_type="audio/mpeg", headers=NO_CACHE)
+    raise HTTPException(404, "MOROZ_MINI_APP_MEDIA_NOT_FOUND")
+
+
 async def order_media(models, row, kind, ready, qr):
     if kind == "qr" and qr:
         data = await load_private_file(models, row["qr_attachment_id"], "sales", row["sale_id"])
@@ -161,7 +194,7 @@ async def owned_orders(db, channel, kind, user, order_key):
         WITH routes AS ({OWNED_ROUTE})
         SELECT o.id, o.chat_id, o.sale_id, o.intake_key, o.state, o.migration_hold, o.receipt_id, o.materials_ready,
                o.bundle_id, o.result_id, o.qr_attachment_id, o.qr_state, o.qr_amount,
-               active_scene.position AS scene_position, active_scene.materials_ready AS scene_ready,
+               active_scene.id AS scene_id, active_scene.position AS scene_position, active_scene.materials_ready AS scene_ready,
                (SELECT count(*) FROM moroz_material AS material
                 WHERE material.order_id=o.id AND material.scene_id IS NOT DISTINCT FROM active_scene.id) AS material_count,
                sale.amount_total, sale.amount_paid, story.code AS story_code,
@@ -273,12 +306,19 @@ def attachment_content(body):
     return data, media
 
 
-async def write_order(env, db, row, action, data, media):
+async def write_order(env, row, body, data, media):
+    action = body.action
     models = env.models
     orders = models.moroz_order.sudo()
     order = await orders.search_one(filter=[("id", "=", row["id"])], fields=[*ORDER_FIELDS, "qr_attachment_id"])
     if order.migration_hold:
         raise HTTPException(409, "MOROZ_MIGRATION_HOLD")
+    if action == "choice":
+        paid, _, _ = available_media(row)
+        if not paid:
+            raise HTTPException(409, "MOROZ_MINI_APP_PAYMENT_NOT_READY")
+        await select_variant(models, order, body.kind, body.item)
+        return
     if action == "proof":
         if order.receipt_id:
             existing = await models.attachment.sudo().search_one(
@@ -364,7 +404,7 @@ async def mini_app_orders(request: Request, body: Launch):
             await db.execute("SELECT id FROM sales WHERE id=%s FOR UPDATE", (row["sale_id"],))
             rows = await owned_orders(db, channel, kind, user, order_key)
             if len(rows) == 1 and rows[0]["id"] == row["id"] and rows[0]["chat_id"] == row["chat_id"]:
-                await write_order(env, db, rows[0], body.action, data, media)
+                await write_order(env, rows[0], body, data, media)
                 rows = await owned_orders(db, channel, kind, user, order_key)
             else:
                 rows = []
@@ -375,6 +415,8 @@ async def mini_app_orders(request: Request, body: Launch):
     row = rows[0]
     paid, ready, qr = available_media(row)
     if body.action == "media":
+        if body.kind in ("frame", "voice"):
+            return await variant_media(env.models, row, paid, body.item, body.kind)
         return await order_media(env.models, row, body.kind, ready, qr)
     state = "photo" if row["state"] == "materials" else row["state"]
     summary = order_summary(row)
@@ -384,6 +426,7 @@ async def mini_app_orders(request: Request, body: Launch):
     )
     accepts_proof = (not row["migration_hold"] and row["state"] == "payment" and row["qr_state"] == "sent"
                      and not row["receipt_id"] and not row["amount_paid"] and row["qr_amount"] == row["amount_total"])
+    variants = await published_variants(env.models, row, paid)
     return JSONResponse({"order": {
         **summary, "stage": state, "story_id": row["story_code"], "price": float(row["amount_total"] or 0),
         "bundle_id": summary["id"] if row["bundle_id"] else None,
@@ -391,4 +434,5 @@ async def mini_app_orders(request: Request, body: Launch):
         "materials_ready": row["materials_ready"], "accepts_materials": accepts_materials,
         "accepts_proof": accepts_proof, "material_count": row["material_count"],
         "scene_position": row["scene_position"],
+        "variants": [{"id": item.id, "kind": item.kind, "selected": bool(item.selected)} for item in variants],
     }}, headers=NO_CACHE)

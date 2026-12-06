@@ -7,6 +7,7 @@ import hmac
 import json
 from pathlib import Path
 from secrets import token_hex
+from subprocess import check_output
 import time
 from urllib.parse import urlencode
 from urllib.request import Request, build_opener
@@ -60,6 +61,10 @@ def verify(config):
     guest = Stand.__new__(Stand)
     guest.opener = build_opener()
     guest.token = None
+    synthetic_audio = check_output([
+        "docker", "exec", "moroz-native-orders-backend-1", "ffmpeg", "-v", "error",
+        "-f", "lavfi", "-i", "sine=frequency=440:duration=1", "-f", "mp3", "pipe:1",
+    ])
     for platform, slot in config.items():
         key = slot["key_hex"]
         data = {"platform": platform, "init_data": sign(key, slot["user"])}
@@ -111,6 +116,42 @@ def verify(config):
         saved = operator.search("attachments", ["id"], res_model="sales", res_id=draft_sale, public=False)
         assert len(saved) == 3, saved
         expect_error(404, lambda: guest.post(ROUTE, qr))
+        command = f"/moroz-orders/by-sale/{draft_sale}/commands"
+        operator.post(command, {"type": "confirm_payment", "amount": opened["price"],
+                                "reference": f"mini-app-fixture-{draft_sale}"})
+        operator.post(command, {"type": "start_production"})
+        scenes = operator.call(f"/moroz-orders/by-sale/{draft_sale}/scenes")["data"] if opened["bundle_id"] else []
+        scene_id = next((scene["id"] for scene in scenes if scene["active"]), None)
+        frame = upload(operator, draft_sale, "fixture-frame.png", "image/png", qr_sample())
+        preview_ids = [
+            operator.create("moroz_variant", {"order_id": operator.call(f"/moroz-orders/by-sale/{draft_sale}")["id"],
+                            "scene_id": scene_id, "key": token_hex(12), "kind": "frame", "state": "ready",
+                            "publication": "sent", "attachment_id": frame}) for _ in range(2)
+        ]
+        voice_file = upload(operator, draft_sale, "fixture-voice.mp3", "audio/mpeg", synthetic_audio)
+        voice = operator.create("moroz_variant", {
+            "order_id": operator.call(f"/moroz-orders/by-sale/{draft_sale}")["id"], "scene_id": scene_id,
+            "key": token_hex(12), "kind": "voice", "state": "ready", "publication": "sent", "attachment_id": voice_file,
+        })
+        detail_view = guest.post(ROUTE, {**draft, "action": "detail"})["order"]
+        assert {item["id"] for item in detail_view["variants"]} == {*preview_ids, voice}
+        frame_args = {**draft, "kind": "frame", "item": preview_ids[0]}
+        frame_media = {**frame_args, "action": "media"}
+        with guest.opener.open(Request(BASE + ROUTE, data=json.dumps(frame_media).encode(),
+                                       headers={"Content-Type": "application/json"}), timeout=15) as result:
+            assert result.headers.get_content_type() == "image/png"
+            assert result.read() == qr_sample()
+        expect_error(404, lambda: guest.post(ROUTE, {**frame_media, "init_data": sign(key, slot["user"] + 1)}))
+        selected = guest.post(ROUTE, {**frame_args, "action": "choice"})["order"]
+        assert [item["id"] for item in selected["variants"] if item["selected"]] == [preview_ids[0]]
+        assert guest.post(ROUTE, {**frame_args, "action": "choice"})["order"] == selected
+        expect_error(409, lambda: guest.post(ROUTE, {**frame_args, "action": "choice", "item": preview_ids[1]}))
+        voice_args = {**draft, "kind": "voice", "item": voice}
+        with guest.opener.open(Request(BASE + ROUTE, data=json.dumps({**voice_args, "action": "media"}).encode(),
+                                       headers={"Content-Type": "application/json"}), timeout=15) as result:
+            assert result.headers.get_content_type() == "audio/mpeg" and result.read() == synthetic_audio
+        voice_selected = guest.post(ROUTE, {**voice_args, "action": "choice"})["order"]
+        assert {item["id"] for item in voice_selected["variants"] if item["selected"]} == {preview_ids[0], voice}
         detail = {**data, "action": "detail", "id": slot["legacy_id"]}
         order = guest.post(ROUTE, detail)["order"]
         assert order["paid"]
@@ -134,7 +175,7 @@ def verify(config):
         other = "max" if platform == "telegram" else "telegram"
         expect_error(401, lambda: guest.post(ROUTE, {**data, "platform": other}))
         expect_error(422, lambda: guest.post(ROUTE, {**data, "action": "start"}))
-        print(f"{platform}: private photo, QR, receipt and video verified")
+        print(f"{platform}: private inputs, QR, receipt, frame, voice and video verified")
 
 
 if __name__ == "__main__":
