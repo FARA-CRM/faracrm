@@ -161,7 +161,7 @@ def make_router(name):
 
 
 async def create_generation(
-    request, body, name, model_id, supplied_options, *, job_context=None, before_submit=None,
+    request, body, name, model_id, supplied_options, *, job_context=None, before_submit=None, reference_audio=None,
 ):
     require_operator(request)
     env = request.app.state.env
@@ -179,6 +179,8 @@ async def create_generation(
         options = spec.options(mode, supplied_options)
     except ProviderError:
         raise HTTPException(422, "INVALID_VIDEO_OPTIONS") from None
+    if reference_audio is not None and (name != "minimax" or spec.generation_type != "video" or mode != "image" or not options.get("audio")):
+        raise HTTPException(422, "VIDEO_REFERENCE_AUDIO_UNSUPPORTED")
     model = env.models.video_generation
     job_context = job_context or {}
     request_id = str(body.request_id)
@@ -219,6 +221,8 @@ async def create_generation(
                 mime, data = frame
                 name_prefix = "reference" if spec.generation_type == "image" else "first-frame"
                 await save_file(job_id, name_prefix + (".png" if mime == "image/png" else ".jpg"), data, mime)
+            if reference_audio is not None:
+                await save_file(job_id, "reference-audio.mp3", reference_audio, "audio/mpeg")
     except UniqueViolationError:
         previous = await existing()
         if previous:
@@ -228,7 +232,10 @@ async def create_generation(
     job = model(id=job_id)
     try:
         async with http_client() as client:
-            result = await provider.submit(client, body.prompt, frame, request_id, model_id=spec.id, options=options)
+            inputs = {"reference_audio": reference_audio} if reference_audio is not None else {}
+            result = await provider.submit(
+                client, body.prompt, frame, request_id, model_id=spec.id, options=options, **inputs,
+            )
         if isinstance(result, InlineImage):
             filename, mime = image_file(result.content)
             async with env.apps.db.get_transaction():

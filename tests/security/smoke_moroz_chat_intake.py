@@ -126,7 +126,7 @@ def max_bot(number, account, stamp, text=None, photo=False):
     }}
 
 
-def verify(stand, cash, operator, kind, event, story_code, suffix, agent=None):
+def verify(stand, cash, operator, kind, event, story_code, suffix, agent=None, creative=False):
     contact, = stand.search("contact_type", ["id"], name=kind)
     webhook = uuid4().hex
     connector = stand.create("chat_connector", {
@@ -163,10 +163,10 @@ def verify(stand, cash, operator, kind, event, story_code, suffix, agent=None):
     print(f"{kind}: one sale {sale_id}, one private photo, materials ready")
     payment(stand, cash, operator, sale_id, path, event, account, stamp, suffix, kind, order["chat_id"]["id"])
     if agent:
-        production(stand, agent, operator, sale_id, order["chat_id"]["id"], kind)
+        production(stand, agent, operator, sale_id, order["chat_id"]["id"], kind, path, event, account, stamp, creative)
 
 
-def production(stand, agent, operator, sale_id, chat_id, kind):
+def production(stand, agent, operator, sale_id, chat_id, kind, event_path, event, account, stamp, creative):
     base = f"/moroz-orders/by-sale/{sale_id}"
     operator.post(base + "/commands", {"type": "start_production"})
     material, = stand.search("attachments", ["id"], res_model="sales", res_id=sale_id, name="photo-1.png")
@@ -174,11 +174,34 @@ def production(stand, agent, operator, sale_id, chat_id, kind):
         "provider": "minimax", "model": "MiniMax-H3", "request_id": str(uuid4()),
         "prompt": "Synthetic video fixture", "material_id": material["id"],
     }
+    if creative:
+        body.pop("material_id")
+        body.update(prompt="Fixture with approved frame and voice", options={"audio": True})
+        expect_error(409, lambda: agent.post(base + "/generations", body))
+        image = agent.post(base + "/generations", {
+            "provider": "minimax", "model": "image-01", "generation_type": "image",
+            "request_id": str(uuid4()), "prompt": "Synthetic frame",
+        })
+        assert image["status"] == "done", image
+        frame = operator.post(f"{base}/frames/{image['id']}", {})
+        voice_req = {"request_id": str(uuid4())}
+        voice = agent.post(base + "/voice-takes", voice_req)
+        assert agent.post(base + "/voice-takes", voice_req) == voice and voice["state"] == "ready"
+        for variant in (frame, voice):
+            published = stand.post(f"{base}/variants/{variant['id']}/publish", {})
+            assert published["publication"] == "sent", published
+            assert stand.post(f"{base}/variants/{variant['id']}/publish", {}) == published
+        stand.post(event_path, event(9, account, stamp, f"/frame {frame['id']}"))
+        expect_error(409, lambda: agent.post(base + "/generations", body))
+        stand.post(event_path, event(10, account, stamp, f"/voice {voice['id']}"))
+        picked = operator.call(base + "/variants")["data"]
+        assert {item["id"] for item in picked if item["selected"]} == {frame["id"], voice["id"]}
+        print(f"{kind}: client selected frame {frame['id']} and voice {voice['id']}")
     started = agent.post(base + "/generations", body)
     assert agent.post(base + "/generations", body)["id"] == started["id"]
     expires = time.monotonic() + 90
     while True:
-        job, = operator.call(base + "/generations")["data"]
+        job, = [item for item in operator.call(base + "/generations")["data"] if item["generation_type"] == "video"]
         if job["status"] == "done":
             break
         assert job["status"] in ("running", "submitting") and time.monotonic() < expires, job
@@ -235,7 +258,8 @@ def main():
     cash = staff(stand, suffix, "moroz_order_cashier")
     operator = staff(stand, suffix, "moroz_order_operator")
     agent = None
-    if "--production" in sys.argv:
+    creative = "--creative" in sys.argv
+    if "--production" in sys.argv or creative:
         stand.post("/apps/video_minimax/install", {})
         config = stand.call("/video/minimax/configuration")
         assert config["rehearsal"], "Production smoke must use the rehearsal transport"
@@ -246,11 +270,13 @@ def main():
     product = stand.create("products", {"name": f"Fixture {suffix}", "type": "service",
                           "list_price": 700, "uom_id": units[0]["id"]})
     story = stand.create("moroz_story", {"code": code, "name": "Снежная ночь",
-                         "description": "Синтетическое описание сюжета.", "product_id": product})
+                         "description": "Синтетическое описание сюжета.", "product_id": product,
+                         "require_creative_choice": creative, "narration": "Тестовая реплика.",
+                         "voice_reference": "rehearsal-voice", "voice_model": "s3-pro"})
     stand.create("moroz_story_example", {"story_id": story, "name": "Пример",
                  "public_url": "https://example.com/moroz.mp4"})
     for kind, event in (("telegram", telegram), ("max_bot", max_bot)):
-        verify(stand, cash, operator, kind, event, code, suffix, agent)
+        verify(stand, cash, operator, kind, event, code, suffix, agent, creative)
 
 
 if __name__ == "__main__":

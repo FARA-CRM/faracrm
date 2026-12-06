@@ -73,7 +73,7 @@ class MiniMax:
                 items.append({"key": field, "remaining": value, "unit": unit})
         return items
 
-    async def submit(self, client, prompt, frame, request_id, *, model_id, options):
+    async def submit(self, client, prompt, frame, request_id, *, model_id, options, reference_audio=None):
         if model_id == "image-01":
             body = await self.call(client, "POST", "/v1/image_generation", json={
                 "model": model_id, "prompt": prompt, "aspect_ratio": options["ratio"],
@@ -89,15 +89,21 @@ class MiniMax:
             mime, raw = frame
             content.append({
                 "type": "image_url",
-                "role": "first_frame",
+                "role": "reference_image" if reference_audio is not None else "first_frame",
                 "image_url": {"url": f"data:{mime};base64,{b64encode(raw).decode('ascii')}"},
+            })
+        if reference_audio is not None:
+            encoded = b64encode(reference_audio).decode("ascii")
+            content.append({
+                "type": "audio_url", "role": "reference_audio",
+                "audio_url": {"url": f"data:audio/mp3;base64,{encoded}"},
             })
         body = await self.call(client, "POST", "/v2/video_generation", json={
             "model": model_id,
             "content": content,
             "duration": options["duration"],
             "resolution": options["resolution"],
-            "ratio": "adaptive" if frame else options["ratio"],
+            "ratio": "adaptive" if frame and reference_audio is None else options.get("ratio", "9:16"),
             "generate_audio": options["audio"],
         })
         task_id = body.get("task_id")

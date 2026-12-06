@@ -11,6 +11,7 @@ from backend.base.crm.video_generation.router import (
     CreatorRequest, GenerationReceipt, PrivateInputRoute, create_generation,
 )
 from ..app import OPERATOR
+from ..creative import creative_order
 from ..media import load_private_file, picture_info
 from .orders import require, with_sale
 
@@ -58,6 +59,26 @@ async def submit(request: Request, sale_id: PositiveInt, body: OrderGeneration):
     env = request.app.state.env
     await with_sale(env, sale_id)
     order = await order_for(env, sale_id)
+    reference_audio = None
+    if body.generation_type == "video":
+        creative = await creative_order(env, sale_id)
+        story = await env.models.moroz_story.sudo().search_one(
+            filter=[("id", "=", creative.story_id.id)], fields=["require_creative_choice"],
+        ) if creative.story_id else None
+        if story and story.require_creative_choice:
+            if body.material_id or body.frame_base64:
+                raise HTTPException(422, "MOROZ_APPROVED_INPUT_ONLY")
+            chosen = await env.models.moroz_variant.sudo().search(filter=[
+                ("order_id", "=", order.id), ("selected", "=", True), ("state", "=", "ready"),
+            ], fields=["kind", "attachment_id"], limit=3)
+            files = {item.kind: item.attachment_id.id for item in chosen if item.attachment_id}
+            if len(chosen) != 2 or files.keys() != {"frame", "voice"}:
+                raise HTTPException(409, "MOROZ_CREATIVE_CHOICE_REQUIRED")
+            frame = await load_private_file(env.models, files["frame"], "sales", sale_id, privileged=False)
+            reference_audio = await load_private_file(env.models, files["voice"], "sales", sale_id, privileged=False)
+            if not picture_info(frame) or not reference_audio:
+                raise HTTPException(409, "MOROZ_APPROVED_INPUT_MISSING")
+            body = body.model_copy(update={"frame_base64": b64encode(frame).decode("ascii")})
     if body.material_id is not None:
         if body.frame_base64 is not None:
             raise HTTPException(422, "MOROZ_ONE_GENERATION_INPUT_REQUIRED")
@@ -80,8 +101,8 @@ async def submit(request: Request, sale_id: PositiveInt, body: OrderGeneration):
         request, body, body.provider, body.model, body.options,
         job_context={
             "moroz_order_id": order.id,
-            "moroz_input_fingerprint": sha256((body.frame_base64 or "").encode("utf-8")).hexdigest(),
-        }, before_submit=lock_order,
+            "moroz_input_fingerprint": sha256((body.frame_base64 or "").encode("utf-8") + b"\x00" + (reference_audio or b"")).hexdigest(),
+        }, before_submit=lock_order, reference_audio=reference_audio,
     )
 
 

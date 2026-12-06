@@ -36,10 +36,13 @@ class Provider(BaseHTTPRequestHandler):
         if "getFile" in self.path:
             return self.answer({"ok": True, "result": {"file_path": "material.png"}})
         if self.path.startswith("/uploads?"):
-            return self.answer({"url": "http://moroz-native-provider-fixture:8760/upload-target"})
-        if self.path == "/upload-target":
+            kind = self.path.split("type=", 1)[-1]
+            return self.answer({"url": f"http://moroz-native-provider-fixture:8760/upload-target/{kind}"})
+        if self.path.startswith("/upload-target/") and not self.path.endswith("/image"):
+            return self.answer({"token": f"fixture-file-{counter}"})
+        if self.path == "/upload-target/image":
             return self.answer({"photos": {"fixture": {"token": f"fixture-photo-{counter}"}}})
-        if "sendMessage" in self.path or "sendPhoto" in self.path or "sendVideo" in self.path:
+        if "sendMessage" in self.path or "sendPhoto" in self.path or "sendVideo" in self.path or "sendDocument" in self.path:
             return self.answer({"ok": True, "result": {"message_id": counter}})
         self.answer({"message": {"body": {"mid": f"fixture-out-{counter}"}}})
 

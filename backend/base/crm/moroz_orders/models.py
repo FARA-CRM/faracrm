@@ -64,6 +64,10 @@ class MorozStory(AuditMixin, DotModel):
     code: str = Char(max_length=32, required=True, unique=True)
     name: str = Char(max_length=100, required=True)
     description: str = Text(required=True)
+    require_creative_choice: bool = Boolean(default=False)
+    narration: str | None = Text()
+    voice_reference: str | None = Char(max_length=100)
+    voice_model: str | None = Char(max_length=32, default="s3-pro")
     circle_include_floor: bool = Boolean(default=False)
     active: bool = Boolean(default=True)
     product_id: "Product" = Many2one(lambda: env.models.product, required=True, ondelete="restrict")
@@ -105,3 +109,24 @@ class MorozIncomingEvent(DotModel):
 
     id: int = Integer(primary_key=True)
     message_id: "ChatMessage" = Many2one(lambda: env.models.chat_message, required=True, unique=True, ondelete="cascade")
+
+
+class MorozVariant(AuditMixin, DotModel):
+    __table__ = "moroz_variant"
+
+    id: int = Integer(primary_key=True)
+    order_id: MorozOrder = Many2one(lambda: env.models.moroz_order, required=True, index=True, ondelete="cascade")
+    key: str = Char(max_length=100, required=True, unique=True, copy=False)
+    kind: str = Selection(options=[("frame", "Кадр"), ("voice", "Озвучка")], required=True)
+    state: str = Selection(
+        options=[("submitting", "Готовится"), ("ready", "Готов"), ("uncertain", "Требует проверки")],
+        required=True, default="submitting",
+    )
+    text: str | None = Text(private=True)
+    attachment_id: "Attachment | None" = Many2one(lambda: env.models.attachment, ondelete="restrict")
+    publication: str = Selection(
+        options=[("idle", "Не отправлен"), ("sending", "Отправляется"),
+                 ("sent", "Отправлен"), ("uncertain", "Требует проверки")],
+        required=True, default="idle",
+    )
+    selected: bool = Boolean(default=False, copy=False)

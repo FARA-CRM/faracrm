@@ -4,6 +4,7 @@ import re
 from urllib.parse import urlsplit
 
 from backend.base.crm.users.models.users import SYSTEM_USER_ID
+from .creative import choose_variant
 from .media import load_private_file, picture_info, receipt_info
 from .payment import payment_instructions
 
@@ -87,6 +88,9 @@ async def order_request(ctx, channel, text, db):
         return "Для новой заявки отправьте /video." if text.startswith("/story") or text == "/done" else None
     if order.external_chat_key and order.external_chat_key != str(ctx.adapter.chat_id):
         return None
+    if text.startswith(("/frame ", "/voice ")):
+        command, _, value = text.partition(" ")
+        return await choose_variant(ctx, order, command[1:], value.strip(), db)
     if text == "/receipt" or (order.state == "payment" and ctx.attachments_payload):
         if order.state != "payment":
             return "Чек можно загрузить после получения QR."
@@ -200,7 +204,7 @@ async def handle_incoming(ctx):
     text = (ctx.adapter.text or "").strip()
     if not ctx.author_partner_id or not ctx.lead_id or not is_direct(ctx):
         return
-    if text not in ("/video", "/done", "/receipt") and not text.startswith("/story") and not ctx.attachments_payload:
+    if text not in ("/video", "/done", "/receipt") and not text.startswith(("/story", "/frame ", "/voice ")) and not ctx.attachments_payload:
         return
     models = ctx.env.models
     channel = await models.moroz_channel.sudo().search_one(
