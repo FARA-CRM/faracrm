@@ -14,7 +14,7 @@ import {
   Switch,
   Divider,
 } from '@mantine/core';
-import { useDebouncedValue, useMediaQuery } from '@mantine/hooks';
+import { useDebouncedValue, useLocalStorage, useMediaQuery } from '@mantine/hooks';
 import { useSelector } from 'react-redux';
 import { useIsSystemAdmin } from '@/hooks/useIsSystemAdmin';
 import {
@@ -44,6 +44,7 @@ import { useChatFilter } from '../hooks/useChatFilter';
 import { DIRECT_CHAT_COLOR, SECTION_META } from '../sections';
 import { ChatSections } from './ChatSections';
 import { ChatScopeChips, ChatTypeChips, UnreadChip } from './ChatFilterChips';
+import { ChatChannelLabels } from './ChatChannelLabels';
 import { ConnectorFilter } from './ConnectorFilter';
 import styles from './ChatList.module.css';
 
@@ -168,6 +169,10 @@ export function ChatList({
   const session = useSelector((s: any) => s.auth?.session);
   const user = session?.user_id;
   const currentUserId = user?.id ?? 0;
+  const [showChannelLabels, setShowChannelLabels] = useLocalStorage({
+    key: `fara-chat-list-channel-labels:${currentUserId}`,
+    defaultValue: true,
+  });
   // Администратор системы — как проверка на бэке (Session.check_system_admin).
   const isSystemAdmin = useIsSystemAdmin();
   // Команды — из сессии (/signin). В сессии, полученной до их добавления,
@@ -177,6 +182,12 @@ export function ChatList({
   // Опции «Настроек списка» — переключатели в меню ⋮.
   const viewOptions: ViewSettingsOption[] = useMemo(
     () => [
+      {
+        key: 'channelLabels',
+        label: t('listChannelLabels'),
+        checked: showChannelLabels,
+        onChange: setShowChannelLabels,
+      },
       {
         key: 'showDeletedChats',
         label: t('showDeletedChats', 'Показывать удалённые чаты'),
@@ -194,9 +205,9 @@ export function ChatList({
           ]
         : []),
     ],
-    [t, isSystemAdmin, showDeletedChats, showForeignChats],
+    [t, isSystemAdmin, showDeletedChats, showForeignChats, showChannelLabels, setShowChannelLabels],
   );
-  const anyOptionActive = viewOptions.some(o => o.checked);
+  const anyOptionActive = showDeletedChats || showForeignChats || !showChannelLabels;
 
   // Поиск — на бэке (GET /chats?search=): по имени чата и участников среди
   // ВСЕХ доступных чатов, а не первых 100 загруженных (issue #28).
@@ -504,6 +515,8 @@ export function ChatList({
                         </Menu.Dropdown>
                       </Menu>
                     </Group>
+
+                    {showChannelLabels && <ChatChannelLabels connectors={chat.connectors} />}
 
                     <Group justify="space-between" wrap="nowrap">
                       <Text size="xs" c="dimmed" truncate style={{ flex: 1 }}>
