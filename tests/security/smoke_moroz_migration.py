@@ -10,6 +10,7 @@ from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 from moroz_core_inventory import compile_snapshot, connect, inventory
+from moroz_core_stage import stage
 from smoke_moroz_chat_intake import Stand, expect_error, max_bot, qr_sample, telegram
 
 VIDEO = Path(__file__).resolve().parents[1] / "fixtures" / "video-rehearsal.mp4"
@@ -186,15 +187,22 @@ def main():
             print(f"Paid bundle: sale {sale}, first scene retained and second resumed without recharge")
 
             sale, channel, account, chat, _, _ = make_sale(stand, "max_bot", max_bot, uuid4().hex[:6], [night])
-            photo = upload(stand, sale, "legacy-photo.png", "image/png", qr_sample())
-            result = upload(stand, sale, "legacy-result.mp4", "video/mp4", VIDEO.read_bytes())
-            circle = upload(stand, sale, "legacy-square.mp4", "video/mp4", VIDEO.read_bytes())
-            payload = compile_snapshot(db, legacy_ids[3], {
-                "sale_id": sale, "channel_id": channel, "external_chat_key": str(account), "final_id": result, "circle_id": circle,
-                "parts": [{"legacy_story": "night-visit", "story_id": night["story"], "material_ids": [photo]}],
-            })
+            (render_dir / "photo.png").write_bytes(qr_sample())
+            (render_dir / "second-photo.png").write_bytes(qr_sample())
+            (render_dir / "result.mp4").write_bytes(VIDEO.read_bytes())
+            (render_dir / "square.mp4").write_bytes(VIDEO.read_bytes())
+            mapping = {
+                "sale_id": sale, "channel_id": channel, "external_chat_key": str(account),
+                "final_file": "result.mp4", "circle_file": "square.mp4",
+                "parts": [{"legacy_story": "night-visit", "story_id": night["story"],
+                           "material_files": ["photo.png", "second-photo.png"]}],
+            }
             before = len(stand.call(f"/chats/{chat}/messages")["data"])
-            verified_stage(stand, payload, [])
+            staged = stage(stand, db, legacy_ids[3], mapping, render_dir)
+            assert staged["hold"] and not staged["blockers"]
+            assert stage(stand, db, legacy_ids[3], mapping, render_dir) == staged
+            files = stand.search("attachments", ["id"], res_model="sales", res_id=sale, public=False)
+            assert len(files) == 4, files
             assert stand.post(f"/moroz-orders/migration/by-sale/{sale}/release", {"cutover_reference": "isolated rehearsal"})["hold"] is False
             assert stand.post(f"/moroz-orders/by-sale/{sale}/deliver", {})["delivery_state"] == "sent"
             assert stand.post(f"/moroz-orders/by-sale/{sale}/deliver-circle", {})["circle_state"] == "sent"
