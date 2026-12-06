@@ -12,13 +12,17 @@ def route(stand):
     )
     assert stand.post(webhook, telegram(1, account, stamp, "Синтетическое письмо"))["ok"]
     row, = stand.search("moroz_channel", ["connector_id"], id=channel)
-    return {"connector_id": row["connector_id"]["id"], "external_key": str(account)}
+    restored = stand.post("/moroz-orders/migration/restore-telegram-route", {
+        "channel_id": channel, "external_chat_key": str(account),
+    })
+    return {"connector_id": row["connector_id"]["id"], "external_key": str(account)}, webhook, stamp, restored["chat_id"]
 
 
 if __name__ == "__main__":
     stand = Stand()
     stand.post("/apps/moroz_letters/install", {})
-    child, parent = route(stand), route(stand)
+    child, child_webhook, child_stamp, child_chat = route(stand)
+    parent, parent_webhook, parent_stamp, parent_chat = route(stand)
     base = "/moroz-letters/families"
     data = {"child": child, "parent": parent, "approval_reference": "synthetic verified family"}
     expect_error(409, lambda: stand.post(base, {**data, "parent": {**parent, "external_key": "1"}}))
@@ -27,4 +31,26 @@ if __name__ == "__main__":
     assert staged["state"] == "staged" and stand.post(base, data) == staged
     expect_error(409, lambda: stand.post(base, {**data, "approval_reference": "contradicting reference"}))
     expect_error(409, lambda: stand.post(base, {**data, "child": parent, "parent": child}))
-    print("Family link staged once; unverified, inverted and conflicting links denied.")
+    approval = f"{base}/{staged['id']}/approve"
+    expect_error(409, lambda: stand.post(approval, {"approval_reference": "different"}))
+    stand.post(child_webhook, telegram(2, int(child["external_key"]), child_stamp, "Письмо до подтверждения"))
+    assert not stand.search("moroz_letter_delivery", ["id"], family_id=staged["id"])
+    assert stand.post(approval, {"approval_reference": data["approval_reference"]})["state"] == "approved"
+
+    letter = telegram(3, int(child["external_key"]), child_stamp, "Тестовое письмо")
+    assert stand.post(child_webhook, letter)["ok"] and stand.post(child_webhook, letter)["ok"]
+    first, = stand.search("moroz_letter_delivery", ["target_message_id", "state", "direction"], family_id=staged["id"])
+    assert first["state"] == "sent" and first["direction"] == "to_parent", first
+    summary = stand.call(f"/chats/{parent_chat}/messages")["data"]
+    assert sum("Тестовое письмо" in item["body"] for item in summary) == 1
+    link, = stand.search("chat_external_message", ["external_id"], message_id=first["target_message_id"]["id"])
+    assert stand.post(parent_webhook, telegram(2, int(parent["external_key"]), parent_stamp, "Обычное сообщение"))["ok"]
+    assert len(stand.search("moroz_letter_delivery", ["id"], family_id=staged["id"])) == 1
+    reply = telegram(3, int(parent["external_key"]), parent_stamp, "Тестовый ответ")
+    reply["message"]["reply_to_message"] = {"message_id": int(link["external_id"])}
+    assert stand.post(parent_webhook, reply)["ok"] and stand.post(parent_webhook, reply)["ok"]
+    results = stand.search("moroz_letter_delivery", ["state", "direction"], family_id=staged["id"])
+    assert {(item["state"], item["direction"]) for item in results} == {("sent", "to_parent"), ("sent", "to_child")}
+    assert len(results) == 2
+    assert sum("Тестовый ответ" in item["body"] for item in stand.call(f"/chats/{child_chat}/messages")["data"]) == 1
+    print("Approved family: one letter and one explicit reply delivered through the two synthetic Telegram connectors.")

@@ -14,3 +14,8 @@ class MorozLettersApp(App):
         "depends": ["auth", "chat_telegram"],
         "auto_install": False,
     }
+
+    async def after_chat_incoming(self, context):
+        from .delivery import route_letter
+
+        await route_letter(context)

@@ -21,3 +21,18 @@ class MorozFamilyLink(AuditMixin, DotModel):
         options=[("staged", "На сверке"), ("approved", "Подтверждена")],
         required=True, default="staged",
     )
+
+class MorozLetterDelivery(AuditMixin, DotModel):
+    __table__ = "moroz_letter_delivery"
+
+    id: int = Integer(primary_key=True)
+    family_id: MorozFamilyLink = Many2one(lambda: env.models.moroz_family_link, required=True, ondelete="restrict")
+    source_message_id: "ChatMessage" = Many2one(lambda: env.models.chat_message, required=True, unique=True, ondelete="restrict")
+    target_message_id: "ChatMessage" = Many2one(lambda: env.models.chat_message, required=True, unique=True, ondelete="restrict")
+    direction: str = Selection(
+        options=[("to_parent", "Родителю"), ("to_child", "Ребёнку")], required=True,
+    )
+    state: str = Selection(
+        options=[("sending", "Отправляется"), ("sent", "Отправлено"), ("uncertain", "Требует проверки")],
+        required=True, default="sending",
+    )

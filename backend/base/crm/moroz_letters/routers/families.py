@@ -22,7 +22,7 @@ class Family(BaseModel, extra="forbid"):
     approval_reference: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)]
 
 
-async def verified_chat(db, spec):
+async def verified_chat(db, spec, *, active_only=False):
     rows = await db.execute("""
         SELECT link.chat_id, person.partner_id
         FROM chat_external_chat AS link
@@ -31,13 +31,13 @@ async def verified_chat(db, spec):
             AND account.external_id=link.external_id AND account.active
         JOIN contact AS person ON person.id=account.contact_id AND person.user_id IS NULL
         JOIN chat_member AS member ON member.chat_id=link.chat_id AND member.partner_id=person.partner_id AND member.is_active
-        WHERE link.connector_id=%s AND link.external_id=%s
+        WHERE link.connector_id=%s AND link.external_id=%s AND (NOT %s OR connector.active)
           AND (SELECT count(*) FROM chat_external_chat AS scoped
                WHERE scoped.connector_id=link.connector_id AND scoped.chat_id=link.chat_id)=1
           AND (SELECT count(*) FROM chat_member AS participant
                WHERE participant.chat_id=link.chat_id AND participant.partner_id IS NOT NULL AND participant.is_active)=1
         LIMIT 2
-    """, (spec.connector_id, spec.external_key))
+    """, (spec.connector_id, spec.external_key, active_only))
     if len(rows) != 1:
         raise HTTPException(409, "MOROZ_FAMILY_CHAT_UNVERIFIED")
     return rows[0]
@@ -88,3 +88,33 @@ async def stage_family(request: Request, body: Family):
             approval_reference=body.approval_reference, state="staged",
         ))
         return {"id": family_id, "state": "staged"}
+
+
+class ApproveFamily(BaseModel, extra="forbid"):
+    approval_reference: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)]
+
+
+@router_private.post("/families/{family_id}/approve")
+async def approve_family(request: Request, family_id: PositiveInt, body: ApproveFamily):
+    request.state.session.check_system_admin()
+    env = request.app.state.env
+    families = env.models.moroz_family_link.sudo()
+    async with env.apps.db.get_transaction() as db:
+        family = await families.search_one(filter=[("id", "=", family_id)], fields=[
+            "id", "state", "approval_reference", "child_chat_id", "parent_chat_id", "child_connector_id",
+            "parent_connector_id", "child_external_key", "parent_external_key",
+        ])
+        if not family:
+            raise HTTPException(404, "MOROZ_FAMILY_LINK_NOT_FOUND")
+        if family.approval_reference != body.approval_reference:
+            raise HTTPException(409, "MOROZ_FAMILY_LINK_CONFLICT")
+        for chat_id in sorted((family.child_chat_id.id, family.parent_chat_id.id)):
+            await db.execute("SELECT pg_advisory_xact_lock(%s, %s)", (84154, chat_id))
+        for side in ("child", "parent"):
+            spec = PrivateTelegramChat(connector_id=getattr(family, f"{side}_connector_id").id,
+                                       external_key=getattr(family, f"{side}_external_key"))
+            route = await verified_chat(db, spec, active_only=True)
+            if route["chat_id"] != getattr(family, f"{side}_chat_id").id:
+                raise HTTPException(409, "MOROZ_FAMILY_CHAT_CHANGED")
+        await family.sudo().update(env.models.moroz_family_link(state="approved"), fields=["state"])
+    return {"id": family_id, "state": "approved"}
