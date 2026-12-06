@@ -8,9 +8,8 @@ import httpx
 from cryptography.fernet import Fernet, InvalidToken
 
 from backend.base.system.core.enviroment import env
-from .provider import ProviderError, download_video
+from .provider import ProviderError, VideoConnector, download_video
 
-PROVIDER_APPS = {"minimax": "video_minimax", "kling": "video_kling"}
 FILE_MODEL = "video_generation"
 POLL_INTERVAL = timedelta(minutes=1)
 MAX_ATTEMPTS = 90
@@ -23,20 +22,19 @@ def cipher():
         raise ProviderError("Video encryption key is unavailable") from exc
 
 
-def provider_for(name, credentials):
-    if name == "minimax":
-        from ..video_minimax.provider import MiniMax
-
-        return MiniMax(credentials)
-    if name == "kling":
-        from ..video_kling.provider import Kling
-
-        return Kling(credentials)
-    raise ProviderError("Unknown video provider")
+def connectors() -> dict[str, tuple[str, VideoConnector]]:
+    result = {}
+    for code in env.apps.get_names():
+        connector = getattr(env.apps.get(code), "video_connector", None)
+        if isinstance(connector, VideoConnector):
+            if connector.id in result:
+                raise ValueError(f"Duplicate video connector: {connector.id}")
+            result[connector.id] = (code, connector)
+    return result
 
 
 def configured_model(name):
-    return getattr(env.models, f"{PROVIDER_APPS[name]}_settings")
+    return getattr(env.models, connectors()[name][1].settings_model)
 
 
 async def settings_record(name):
@@ -49,7 +47,7 @@ async def store_credentials(name, credentials):
     encoded = cipher().encrypt(json.dumps(credentials).encode()).decode("ascii")
     model = configured_model(name)
     async with env.apps.db.get_transaction() as db:
-        # Only the two registry-owned table names can reach this lock.
+        # The table name comes from the registered ORM model.
         await db.execute(f"LOCK TABLE {model.__table__} IN SHARE ROW EXCLUSIVE MODE")
         previous = await settings_record(name)
         payload = model(encrypted_credentials=encoded)
@@ -67,7 +65,7 @@ async def active_provider(name):
         credentials = json.loads(cipher().decrypt(settings.encrypted_credentials.encode("ascii")))
     except (InvalidToken, ValueError, UnicodeError) as exc:
         raise ProviderError("Video credentials cannot be decrypted") from exc
-    return provider_for(name, credentials)
+    return connectors()[name][1].adapter(credentials)
 
 
 def http_client():
@@ -111,14 +109,15 @@ async def sync_generations():
     )
     if not pending:
         return
+    registered = connectors()
     installed = await env.models.app.sudo().search(
-        filter=[("code", "in", list(PROVIDER_APPS.values())), ("installed", "=", True)],
+        filter=[("code", "in", [code for code, _ in registered.values()]), ("installed", "=", True)],
         fields=["code"],
     )
     installed_codes = {app.code for app in installed}
     async with http_client() as client:
         for job in pending:
-            if PROVIDER_APPS[job.provider] not in installed_codes:
+            if job.provider not in registered or registered[job.provider][0] not in installed_codes:
                 await update_job(job, next_poll=now + timedelta(minutes=10))
                 continue
             attempts = job.attempts + 1

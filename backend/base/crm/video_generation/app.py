@@ -8,8 +8,8 @@ OPERATOR_ROLE = "video_generation_operator"
 
 class VideoGenerationApp(App):
     info = {
-        "name": "Video Generation",
-        "summary": "History and private attachments for video generation",
+        "name": "Нейрокреатор",
+        "summary": "Video creation, provider connections and private generation history",
         "ui_menu": True,
         "ui_menu_name": "video_generation",
         "category": "Media",

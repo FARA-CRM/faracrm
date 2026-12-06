@@ -6,7 +6,7 @@ import hmac
 import json
 import time
 
-from ..video_generation.provider import ProviderError, request_json, video_result
+from ..video_generation.provider import ProviderError, VideoModel, VideoParameter, request_json, video_result
 
 
 def jwt_segment(data: bytes) -> bytes:
@@ -15,7 +15,12 @@ def jwt_segment(data: bytes) -> bytes:
 
 class Kling:
     base = "https://api-singapore.klingai.com"
-    model = "kling-3.0"
+    models = (VideoModel("kling-3.0", "Kling 3.0", (
+        VideoParameter("duration", 5, tuple(range(3, 16))),
+        VideoParameter("resolution", "720p", ("720p", "1080p")),
+        VideoParameter("ratio", "16:9", ("16:9", "9:16", "1:1"), ("text",)),
+        VideoParameter("audio", False, (False, True)),
+    )),)
     download_domains = ("klingai.com", "kwaicdn.com", "kspkg.com")
 
     def __init__(self, credentials):
@@ -40,8 +45,13 @@ class Kling:
         # A lookup for a fictional external ID exercises auth without submitting a job.
         await self.call(client, "GET", "/tasks", params={"external_task_ids": "fara-connection-check"})
 
-    async def submit(self, client, prompt, frame, request_id):
-        settings = {"duration": 5, "resolution": "720p", "audio": "off", "multi_shot": False}
+    async def submit(self, client, prompt, frame, request_id, *, model_id, options):
+        settings = {
+            "duration": options["duration"],
+            "resolution": options["resolution"],
+            "audio": "native" if options["audio"] else "off",
+            "multi_shot": False,
+        }
         payload = {"settings": settings, "options": {"external_task_id": request_id}}
         if frame:
             payload["contents"] = [
@@ -50,10 +60,10 @@ class Kling:
             ]
             path = "/image-to-video/"
         else:
-            settings["aspect_ratio"] = "16:9"
+            settings["aspect_ratio"] = options["ratio"]
             payload["prompt"] = prompt
             path = "/text-to-video/"
-        task = await self.call(client, "POST", path + self.model, json=payload)
+        task = await self.call(client, "POST", path + model_id, json=payload)
         task_id = (task or {}).get("id")
         if not isinstance(task_id, str) or not task_id:
             raise ProviderError("Kling did not return a task ID")

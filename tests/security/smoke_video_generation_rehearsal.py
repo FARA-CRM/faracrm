@@ -70,6 +70,13 @@ def main():
 
         with closing(new_user(admin, "video_generation_operator")) as operator, closing(new_user(admin, "video_generation_viewer")) as viewer:
             ids = {}
+            call(viewer, "GET", "/neurocreator/catalog", expected=403)
+            models = {
+                model["id"]
+                for connector in call(operator, "GET", "/neurocreator/catalog").json()["connectors"]
+                for model in connector["models"]
+            }
+            assert {"MiniMax-H3", "MiniMax-H3-Highspeed", "kling-3.0"} <= models
             for name, credentials in (
                 ("minimax", {"api_key": "fixture-only-minimax"}),
                 ("kling", {"access_key": "fixture-only-kling", "secret_key": "fixture-only-secret"}),
@@ -80,19 +87,26 @@ def main():
                 response = call(admin, "PUT", prefix + "/configuration", credentials)
                 assert set(response.json()) == {"configured", "rehearsal"}
                 assert not any(secret in response.text for secret in credentials.values())
-                body = {"request_id": str(uuid4()), "prompt": "A fictional paper boat"}
+                body = {
+                    "request_id": str(uuid4()), "prompt": "A fictional paper boat",
+                    "provider": name, "model": "kling-3.0" if name == "kling" else "MiniMax-H3-Highspeed",
+                    "options": {"duration": 8, "audio": False},
+                }
                 if name == "kling":
                     body["frame_base64"] = base64.b64encode(png).decode()
-                call(viewer, "POST", prefix + "/generations", body, expected=403)
+                generation = "/neurocreator/generations"
+                call(viewer, "POST", generation, body, expected=403)
                 assert call(operator, "POST", prefix + "/check").json()["ok"]
-                call(operator, "POST", prefix + "/generations", {**body, "frame_base64": CORRUPT_PNG}, expected=422)
-                receipt = call(operator, "POST", prefix + "/generations", body, expected=202).json()
-                repeat = call(operator, "POST", prefix + "/generations", body, expected=202).json()
+                call(operator, "POST", generation, {**body, "options": {"resolution": "2K"}}, expected=422)
+                call(operator, "POST", generation, {**body, "frame_base64": CORRUPT_PNG}, expected=422)
+                receipt = call(operator, "POST", generation, body, expected=202).json()
+                repeat = call(operator, "POST", generation, body, expected=202).json()
                 assert receipt["id"] == repeat["id"]
                 assert receipt["status"] in {"running", "done"}, receipt
+                call(operator, "POST", generation, {**body, "options": {"duration": 9}}, expected=409)
                 ids[name] = receipt["id"]
 
-            columns = ["id", "status", "external_id"]
+            columns = ["id", "status", "external_id", "model", "options"]
             filters = [["id", "in", list(ids.values())]]
             deadline = time.monotonic() + 85
             while time.monotonic() < deadline:
@@ -103,6 +117,7 @@ def main():
             else:
                 raise AssertionError(f"Jobs did not complete: {jobs}")
             assert all(job["external_id"].startswith("rehearsal-") for job in jobs)
+            assert all(job["options"]["duration"] == 8 for job in jobs)
             assert search(viewer, "video_generation", columns, filters) == []
             assert len(search(admin, "video_generation", columns, filters)) == 2
             for name, job_id in ids.items():

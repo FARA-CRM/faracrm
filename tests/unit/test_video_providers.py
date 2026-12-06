@@ -30,7 +30,11 @@ def test_video_provider_submit_and_poll_without_external_network(provider_type):
             return httpx.Response(200, json={"code": 0, "data": [{"id": "job-1", "status": "succeed", "outputs": [{"type": "video", "url": "https://cdn.example/video.mp4"}]}]})
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(responder)) as client:
-            task = await provider.submit(client, "A paper boat", ("image/png", b"frame"), "request-1")
+            model = provider.models[0]
+            task = await provider.submit(
+                client, "A paper boat", ("image/png", b"frame"), "request-1",
+                model_id=model.id, options=model.options("image", {}),
+            )
             assert task == "job-1"
             result = await provider.poll(client, task)
             assert result.state == "done"

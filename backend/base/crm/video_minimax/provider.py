@@ -3,12 +3,24 @@
 from base64 import b64encode
 from urllib.parse import quote
 
-from ..video_generation.provider import ProviderError, request_json, video_result
+from ..video_generation.provider import ProviderError, VideoModel, VideoParameter, request_json, video_result
+
+
+def minimax_model(identifier, label, resolutions):
+    return VideoModel(identifier, label, (
+        VideoParameter("duration", 6, tuple(range(4, 16))),
+        VideoParameter("resolution", "768P", resolutions),
+        VideoParameter("ratio", "16:9", ("16:9", "9:16", "1:1", "4:3", "3:4", "21:9"), ("text",)),
+        VideoParameter("audio", False, (False, True)),
+    ))
 
 
 class MiniMax:
     base = "https://api.minimax.io"
-    model = "MiniMax-H3"
+    models = (
+        minimax_model("MiniMax-H3", "MiniMax H3", ("480P", "768P", "2K")),
+        minimax_model("MiniMax-H3-Highspeed", "MiniMax H3 Highspeed", ("480P", "768P")),
+    )
     download_domains = ("minimax.io", "minimaxi.com", "hailuoai.video", "minimax-cdn.com")
 
     def __init__(self, credentials):
@@ -24,7 +36,7 @@ class MiniMax:
     async def check(self, client):
         await self.call(client, "GET", "/v2/query/video_generation", params={"page_num": 1, "page_size": 1})
 
-    async def submit(self, client, prompt, frame, request_id):
+    async def submit(self, client, prompt, frame, request_id, *, model_id, options):
         content = [{"type": "text", "text": prompt}]
         if frame:
             mime, raw = frame
@@ -34,12 +46,12 @@ class MiniMax:
                 "image_url": {"url": f"data:{mime};base64,{b64encode(raw).decode('ascii')}"},
             })
         body = await self.call(client, "POST", "/v2/video_generation", json={
-            "model": self.model,
+            "model": model_id,
             "content": content,
-            "duration": 6,
-            "resolution": "768P",
-            "ratio": "adaptive" if frame else "16:9",
-            "generate_audio": False,
+            "duration": options["duration"],
+            "resolution": options["resolution"],
+            "ratio": "adaptive" if frame else options["ratio"],
+            "generate_audio": options["audio"],
         })
         task_id = body.get("task_id")
         if not isinstance(task_id, str) or not task_id:

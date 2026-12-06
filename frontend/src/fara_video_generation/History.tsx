@@ -7,7 +7,7 @@ import { AttachmentsPanel } from '@/components/Form/Panels';
 import { useSearchQuery } from '@/services/api/crudApi';
 
 const resource = 'video_generation';
-const fields = ['id', 'provider', 'model', 'status', 'prompt', 'external_id', 'error', 'create_datetime'];
+const fields = ['id', 'provider', 'model', 'status', 'prompt', 'options', 'external_id', 'error', 'create_datetime'];
 
 export function HistoryList() {
   const { t } = useTranslation('video_generation');
@@ -42,6 +42,11 @@ export function HistoryForm() {
           {record.external_id && <Text size="sm">{t('externalId')}: {record.external_id}</Text>}
           <Text fw={500}>{t('prompt')}</Text>
           <Text style={{ whiteSpace: 'pre-wrap' }}>{record.prompt}</Text>
+          {Object.entries(record.options ?? {}).map(([key, value]) => (
+            <Text key={key} size="sm">
+              {t(`parameters.${key}`, { defaultValue: key })}: {typeof value === 'boolean' ? t(value ? 'yes' : 'no') : String(value)}
+            </Text>
+          ))}
           {record.error && <Alert color="orange">{t(`errors.${record.error}`, { defaultValue: t('runFailed') })}</Alert>}
         </Stack>
       </Paper>

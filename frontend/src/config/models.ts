@@ -25,11 +25,9 @@ export const modelsConfig: Record<string, ModelConfig> = {
     form: () => import('@/fara_video_generation/History').then(m => ({ default: m.HistoryForm })),
   },
   video_minimax_settings: {
-    menu: MenuGroups.video_minimax,
     list: () => import('@/fara_video_minimax/List'),
   },
   video_kling_settings: {
-    menu: MenuGroups.video_kling,
     list: () => import('@/fara_video_kling/List'),
   },
 >>>>>>> e84be93 (Add MiniMax and Kling video generation apps)

@@ -2,6 +2,8 @@ from backend.base.crm.security.acl_post_init_mixin import ACL
 from backend.base.system.core.app import App
 from ..video_generation.app import OPERATOR_ROLE
 from ..video_generation.models import VideoProviderSettings
+from ..video_generation.provider import VideoConnector
+from .provider import Kling
 
 
 class KlingSettings(VideoProviderSettings):
@@ -9,11 +11,10 @@ class KlingSettings(VideoProviderSettings):
 
 
 class VideoKlingApp(App):
+    video_connector = VideoConnector("kling", "Kling", "video_kling_settings", Kling)
     info = {
         "name": "Kling",
         "summary": "Kling video generation",
-        "ui_menu": True,
-        "ui_menu_name": "video_kling",
         "category": "Media",
         "version": "1.0.0.0",
         "author": "FARA ERP",

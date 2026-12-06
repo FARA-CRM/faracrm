@@ -14,13 +14,13 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 from PIL import Image, UnidentifiedImageError
-from pydantic import BaseModel, Field, SecretStr, StringConstraints
+from pydantic import BaseModel, Field, StrictBool, StrictInt, StrictStr, StringConstraints
 
 from backend.base.crm.auth_token.app import AuthTokenApp
 from .app import OPERATOR_ROLE
-from .provider import ProviderError
+from .provider import ProviderError, VideoModel
 from .service import (
-    active_provider, http_client, save_file, settings_record,
+    active_provider, connectors, http_client, save_file, settings_record,
     store_credentials, update_job,
 )
 
@@ -28,19 +28,29 @@ MAX_FRAME = 8 * 1024 * 1024
 Prompt = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
 
 
-class MiniMaxCredentials(BaseModel):
-    api_key: SecretStr = Field(min_length=1, max_length=2048)
-
-
-class KlingCredentials(BaseModel):
-    access_key: SecretStr = Field(min_length=1, max_length=2048)
-    secret_key: SecretStr = Field(min_length=1, max_length=2048)
-
-
 class GenerationRequest(BaseModel):
     request_id: UUID
     prompt: Prompt
     frame_base64: str | None = Field(default=None, max_length=4 * ((MAX_FRAME + 2) // 3))
+
+
+class CreatorRequest(GenerationRequest):
+    provider: str = Field(max_length=32)
+    model: str = Field(max_length=100)
+    options: dict[str, StrictStr | StrictInt | StrictBool] = Field(default_factory=dict, max_length=20)
+
+
+class CatalogConnector(BaseModel):
+    id: str
+    label: str
+    settings_path: str
+    configured: bool
+    models: tuple[VideoModel, ...]
+
+
+class CatalogResponse(BaseModel):
+    rehearsal: bool
+    connectors: list[CatalogConnector]
 
 
 class ConfigurationState(BaseModel):
@@ -92,6 +102,18 @@ def require_operator(request):
         raise HTTPException(403, "VIDEO_GENERATION_OPERATOR_REQUIRED")
 
 
+async def configure_provider(request: Request, name: str, credentials: dict[str, str]):
+    request.state.session.check_system_admin()
+    values = {key: value.strip() for key, value in credentials.items()}
+    if not values or not all(values.values()):
+        raise HTTPException(422, "EMPTY_CREDENTIALS")
+    try:
+        await store_credentials(name, values)
+    except ProviderError:
+        raise HTTPException(503, "VIDEO_ENCRYPTION_UNAVAILABLE") from None
+    return {"configured": True, "rehearsal": os.getenv("FARA_VIDEO_REHEARSAL") == "1"}
+
+
 def make_router(name):
     router = APIRouter(
         prefix=f"/video/{name}", tags=[f"Video {name}"],
@@ -104,26 +126,6 @@ def make_router(name):
         require_operator(request)
         record = await settings_record(name)
         return {"configured": bool(record), "rehearsal": os.getenv("FARA_VIDEO_REHEARSAL") == "1"}
-
-    async def save(request, body):
-        request.state.session.check_system_admin()
-        values = {key: getattr(body, key).get_secret_value().strip() for key in type(body).model_fields}
-        if not all(values.values()):
-            raise HTTPException(422, "EMPTY_CREDENTIALS")
-        try:
-            await store_credentials(name, values)
-        except ProviderError:
-            raise HTTPException(503, "VIDEO_ENCRYPTION_UNAVAILABLE") from None
-        return {"configured": True, "rehearsal": os.getenv("FARA_VIDEO_REHEARSAL") == "1"}
-
-    if name == "minimax":
-        @router.put("/configuration", response_model=ConfigurationState)
-        async def configure_minimax(request: Request, body: MiniMaxCredentials):
-            return await save(request, body)
-    else:
-        @router.put("/configuration", response_model=ConfigurationState)
-        async def configure_kling(request: Request, body: KlingCredentials):
-            return await save(request, body)
 
     @router.post("/check")
     async def check(request: Request):
@@ -138,50 +140,75 @@ def make_router(name):
 
     @router.post("/generations", response_model=GenerationReceipt, status_code=202)
     async def generate(request: Request, body: GenerationRequest):
-        require_operator(request)
-        env = request.app.state.env
-        model = env.models.video_generation
-        request_id = str(body.request_id)
-        actor_id = request.state.session.user_id.id
-
-        async def existing():
-            return await model.sudo().search_one(filter=[
-                ("request_id", "=", request_id), ("create_user_id", "=", actor_id),
-                ("provider", "=", name),
-            ], fields=["id", "status"])
-
-        previous = await existing()
-        if previous:
-            return {"id": previous.id, "status": previous.status}
-        frame = read_frame(body.frame_base64)
-        try:
-            provider = await active_provider(name)
-        except ProviderError:
-            raise HTTPException(409, "VIDEO_PROVIDER_NOT_READY") from None
-        try:
-            async with env.apps.db.get_transaction():
-                job_id = await model.sudo().create(payload=model(
-                    request_id=request_id, provider=name, model=provider.model, prompt=body.prompt,
-                    status="submitting", create_user_id=actor_id,
-                ))
-                if frame:
-                    mime, data = frame
-                    await save_file(job_id, "first-frame.png" if mime == "image/png" else "first-frame.jpg", data, mime)
-        except UniqueViolationError:
-            previous = await existing()
-            if previous:
-                return {"id": previous.id, "status": previous.status}
-            raise HTTPException(409, "VIDEO_REQUEST_CONFLICT") from None
-
-        job = model(id=job_id)
-        try:
-            async with http_client() as client:
-                external_id = await provider.submit(client, body.prompt, frame, request_id)
-        except (ProviderError, ValueError, httpx.HTTPError):
-            # The provider may already have accepted the billable request.
-            await update_job(job, status="unknown", error="submission_unconfirmed")
-            return {"id": job_id, "status": "unknown"}
-        await update_job(job, status="running", external_id=external_id, next_poll=datetime.now(timezone.utc))
-        return {"id": job_id, "status": "running"}
+        return await create_generation(request, body, name, None, {})
 
     return router
+
+
+async def create_generation(request, body, name, model_id, supplied_options):
+    require_operator(request)
+    env = request.app.state.env
+    entry = connectors().get(name)
+    if entry is None or not env.is_installed(entry[0]):
+        raise HTTPException(404, "VIDEO_PROVIDER_NOT_INSTALLED")
+    model_specs = entry[1].adapter.models
+    spec = model_specs[0] if model_id is None else next(
+        (item for item in model_specs if item.id == model_id), None
+    )
+    if spec is None:
+        raise HTTPException(422, "INVALID_VIDEO_MODEL")
+    mode = "image" if body.frame_base64 is not None else "text"
+    try:
+        options = spec.options(mode, supplied_options)
+    except ProviderError:
+        raise HTTPException(422, "INVALID_VIDEO_OPTIONS") from None
+    model = env.models.video_generation
+    request_id = str(body.request_id)
+    actor_id = request.state.session.user_id.id
+
+    async def existing():
+        return await model.sudo().search_one(filter=[
+            ("request_id", "=", request_id), ("create_user_id", "=", actor_id),
+            ("provider", "=", name),
+        ], fields=["id", "status", "model", "options", "prompt"])
+
+    def existing_receipt(previous):
+        if previous.model != spec.id or previous.prompt != body.prompt or (
+            previous.options is not None and previous.options != options
+        ):
+            raise HTTPException(409, "VIDEO_REQUEST_CONFLICT")
+        return {"id": previous.id, "status": previous.status}
+
+    previous = await existing()
+    if previous:
+        return existing_receipt(previous)
+    frame = read_frame(body.frame_base64)
+    try:
+        provider = await active_provider(name)
+    except ProviderError:
+        raise HTTPException(409, "VIDEO_PROVIDER_NOT_READY") from None
+    try:
+        async with env.apps.db.get_transaction():
+            job_id = await model.sudo().create(payload=model(
+                request_id=request_id, provider=name, model=spec.id, prompt=body.prompt, options=options,
+                status="submitting", create_user_id=actor_id,
+            ))
+            if frame:
+                mime, data = frame
+                await save_file(job_id, "first-frame.png" if mime == "image/png" else "first-frame.jpg", data, mime)
+    except UniqueViolationError:
+        previous = await existing()
+        if previous:
+            return existing_receipt(previous)
+        raise HTTPException(409, "VIDEO_REQUEST_CONFLICT") from None
+
+    job = model(id=job_id)
+    try:
+        async with http_client() as client:
+            external_id = await provider.submit(client, body.prompt, frame, request_id, model_id=spec.id, options=options)
+    except (ProviderError, ValueError, httpx.HTTPError):
+        # The provider may already have accepted the billable request.
+        await update_job(job, status="unknown", error="submission_unconfirmed")
+        return {"id": job_id, "status": "unknown"}
+    await update_job(job, status="running", external_id=external_id, next_poll=datetime.now(timezone.utc))
+    return {"id": job_id, "status": "running"}

@@ -1,6 +1,7 @@
 """Transport and result types shared by the video providers."""
 
 from dataclasses import dataclass
+from typing import ClassVar, Protocol
 from urllib.parse import urlsplit
 
 import httpx
@@ -10,10 +11,67 @@ class ProviderError(Exception):
     """A provider rejected the request or returned an unusable reply."""
 
 
+Scalar = str | int | bool
+
+
+@dataclass(frozen=True)
+class VideoParameter:
+    key: str
+    default: Scalar
+    choices: tuple[Scalar, ...]
+    inputs: tuple[str, ...] = ("text", "image")
+
+
+@dataclass(frozen=True)
+class VideoModel:
+    id: str
+    label: str
+    parameters: tuple[VideoParameter, ...]
+    inputs: tuple[str, ...] = ("text", "image")
+
+    def options(self, mode: str, supplied: dict[str, Scalar]) -> dict[str, Scalar]:
+        if mode not in self.inputs:
+            raise ProviderError("Unsupported input mode")
+        allowed = {param.key: param for param in self.parameters if mode in param.inputs}
+        if supplied.keys() - allowed.keys():
+            raise ProviderError("Unsupported model parameter")
+        result = {}
+        for key, param in allowed.items():
+            value = supplied.get(key, param.default)
+            if not any(type(value) is type(choice) and value == choice for choice in param.choices):
+                raise ProviderError(f"Invalid parameter: {key}")
+            result[key] = value
+        return result
+
+
 @dataclass(frozen=True)
 class VideoResult:
     state: str
     url: str | None = None
+
+
+class VideoProvider(Protocol):
+    models: ClassVar[tuple[VideoModel, ...]]
+    download_domains: ClassVar[tuple[str, ...]]
+
+    def __init__(self, credentials: dict[str, str]): ...
+
+    async def check(self, client: httpx.AsyncClient) -> None: ...
+
+    async def submit(
+        self, client: httpx.AsyncClient, prompt: str, frame: tuple[str, bytes] | None,
+        request_id: str, *, model_id: str, options: dict[str, Scalar],
+    ) -> str: ...
+
+    async def poll(self, client: httpx.AsyncClient, task_id: str) -> VideoResult: ...
+
+
+@dataclass(frozen=True)
+class VideoConnector:
+    id: str
+    label: str
+    settings_model: str
+    adapter: type[VideoProvider]
 
 
 def video_result(status, url) -> VideoResult:
