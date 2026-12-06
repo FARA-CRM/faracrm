@@ -14,6 +14,9 @@ export interface ModelConfig {
 }
 
 export const modelsConfig: Record<string, ModelConfig> = {
+  moroz_story: { fields: ['name', 'code', 'description', 'product_id', 'active'] },
+  moroz_story_example: { fields: ['name', 'story_id', 'public_url', 'active'] },
+  moroz_channel: { fields: ['name', 'connector_id', 'funnel_id', 'active'] },
   // === Stock ===
   products: {
     menu: MenuGroups.stock,

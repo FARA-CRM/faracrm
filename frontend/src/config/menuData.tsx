@@ -85,7 +85,18 @@ const menuTree: GroupConfig[] = [
 
   {
     group: 'stock',
-    submenus: [{ model: 'products' }, { model: 'category' }, { model: 'uom' }],
+    submenus: [
+      { model: 'products' }, { model: 'category' }, { model: 'uom' },
+      {
+        id: 'moroz_catalog', label: 'Видеосюжеты', Icon: IconSettings,
+        adminOnly: true, requiredApp: 'moroz_orders',
+        submenus: [
+          { id: 'moroz_story', to: '/moroz_story', label: 'Сюжеты' },
+          { id: 'moroz_story_example', to: '/moroz_story_example', label: 'Примеры' },
+          { id: 'moroz_channel', to: '/moroz_channel', label: 'Каналы заказов' },
+        ],
+      },
+    ],
   },
 
   {

@@ -14,7 +14,7 @@ export function useInstalledApps() {
 
   // Фильтр для меню (см. getVisibleMenuItems): группы активных.
   const installed = useMemo(
-    () => (data ? { app_keys: data.app_keys } : null),
+    () => (data ? { app_keys: data.app_keys, apps: data.apps } : null),
     [data],
   );
   const codes = useMemo(() => new Set(data?.apps), [data]);

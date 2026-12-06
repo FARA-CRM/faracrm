@@ -28,6 +28,7 @@ import { RoleRecord } from '@/types/records';
 // visibleForRoles — список кодов ролей (user видит если у него хотя бы одна).
 // Не заданы оба → видно всем.
 interface VisibilityProps {
+  requiredApp?: string;
   visibleForRoles?: string[];
   adminOnly?: boolean;
 }
@@ -144,6 +145,7 @@ function extractVisibility(cfg: VisibilityProps): VisibilityProps {
   return {
     visibleForRoles: cfg.visibleForRoles,
     adminOnly: cfg.adminOnly,
+    requiredApp: cfg.requiredApp,
   };
 }
 
@@ -265,6 +267,7 @@ function isVisible(
  */
 export interface InstalledAppsFilter {
   app_keys: string[];
+  apps?: string[];
 }
 
 /* ============================================================
@@ -293,6 +296,9 @@ export function getVisibleMenuItems(
   const userRolesSet = new Set(userRoles.map(item => item.code));
 
   const result: MenuGroup[] = [];
+  const visible = (item: VisibilityProps) =>
+    (!item.requiredApp || installed?.apps?.includes(item.requiredApp)) &&
+    isVisible(item, userRolesSet, isAdmin);
 
   for (const group of items) {
     // Неустановленное приложение не видит никто, включая суперпользователя:
@@ -314,15 +320,13 @@ export function getVisibleMenuItems(
     const filteredSubmenus = (group.submenus || [])
       .map(sub => {
         if (sub.type === 'category') {
-          if (!isVisible(sub, userRolesSet, isAdmin)) return null;
-          const filteredItems = sub.submenus.filter(item =>
-            isVisible(item, userRolesSet, isAdmin),
-          );
+          if (!visible(sub)) return null;
+          const filteredItems = sub.submenus.filter(visible);
           if (filteredItems.length === 0) return null;
           return { ...sub, submenus: filteredItems };
         }
         // simple
-        if (!isVisible(sub, userRolesSet, isAdmin)) return null;
+        if (!visible(sub)) return null;
         return sub;
       })
       .filter((x): x is MenuSimple | MenuCategory => x !== null);
