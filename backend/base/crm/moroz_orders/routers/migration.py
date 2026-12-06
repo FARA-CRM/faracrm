@@ -40,6 +40,7 @@ class MigrationOrder(BaseModel, extra="forbid"):
     state: OrderState
     total: Money
     paid: Money = Decimal(0)
+    payment_evidence: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$")] | None = None
     qr_sent: bool = False
     receipt_expected: bool = False
     receipt_id: PositiveInt | None = None
@@ -138,7 +139,7 @@ async def verify_snapshot(models, body, sale):
     if body.state in paid_states:
         if body.total <= 0 or body.paid != body.total:
             reject("MOROZ_MIGRATION_PAYMENT_MISMATCH")
-    elif body.paid:
+    elif body.paid or body.payment_evidence:
         reject("MOROZ_MIGRATION_PAYMENT_MISMATCH")
     if body.state == "story" and (body.total or body.parts or body.bundle_id):
         reject("MOROZ_MIGRATION_UNSELECTED_STORY")
@@ -208,11 +209,16 @@ async def migrate(request, body, apply):
     env = request.app.state.env
     models = env.models
     key = f"legacy:core:{body.source_id}"
-    digest = sha256(body.model_dump_json().encode()).hexdigest()
+    snapshot = body.model_dump_json(exclude={"payment_evidence"}) if body.payment_evidence is None else body.model_dump_json()
+    digest = sha256(snapshot.encode()).hexdigest()
+    reference = (f"legacy-evidence:{body.payment_evidence}" if body.payment_evidence
+                 else f"legacy-core:{body.source_id}" if body.paid else None)
     _, scoped_chat = await verify_route(request, body)
     async with env.apps.db.get_transaction() as db:
         if apply:
             await db.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (key,))
+            if body.payment_evidence:
+                await db.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (reference,))
             await db.execute("SELECT pg_advisory_xact_lock(%s, %s)", (84152, scoped_chat))
             await db.execute("SELECT id FROM sales WHERE id=%s FOR UPDATE", (body.sale_id,))
         sale, chat_id = await verify_route(request, body)
@@ -230,6 +236,10 @@ async def migrate(request, body, apply):
         duplicate = await orders.sudo().search_one(filter=[("intake_key", "=", key)], fields=["id"])
         if duplicate:
             reject("MOROZ_MIGRATION_EXISTING_ORDER_CONFLICT")
+        if body.payment_evidence and await orders.sudo().search_one(
+            filter=[("payment_reference", "=", reference)], fields=["id"],
+        ):
+            reject("MOROZ_MIGRATION_PAYMENT_ALREADY_USED")
         if body.state != "delivered":
             other = await orders.sudo().search_one(filter=[
                 ("channel_id", "=", body.channel_id), ("chat_id", "=", chat_id),
@@ -248,7 +258,7 @@ async def migrate(request, body, apply):
             story_id=body.parts[0].story_id if body.parts and not body.bundle_id else None,
             materials_ready=bool(body.parts and body.parts[0].materials_ready),
             qr_state="sent" if body.qr_sent else "idle", qr_amount=body.total if body.qr_sent else None,
-            receipt_id=body.receipt_id, payment_reference=f"legacy-core:{body.source_id}" if body.paid else None,
+            receipt_id=body.receipt_id, payment_reference=reference,
             result_id=body.final_id, delivery_state=body.delivery, circle_id=body.circle_id,
             circle_state=body.circle_delivery, migration_hold=True, migration_fingerprint=digest,
             migration_blockers=json.dumps(blockers), create_user_id=request.state.session.user_id.id,

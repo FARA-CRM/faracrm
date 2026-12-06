@@ -32,7 +32,7 @@ def fixture(path, legacy_ids):
           ('{legacy_ids[0]}',101,'payment','night-visit',NULL,NULL,NULL,1000),
           ('{legacy_ids[1]}',102,'render','night-visit',1001,700,NULL,1000),
           ('{legacy_ids[2]}',103,'confirmed','gift-under-tree',1001,1000,'{legacy_ids[2]}',1000),
-          ('{legacy_ids[3]}',104,'confirmed','night-visit',1001,700,NULL,1000);
+          ('{legacy_ids[3]}',104,'confirmed','night-visit',1001,NULL,NULL,1000);
         INSERT INTO video_order_renders VALUES
           ('{legacy_ids[1]}','running','pending','none'),
           ('{legacy_ids[2]}','ready','bundle','none'),
@@ -217,6 +217,15 @@ def main():
                 "parts": [{"legacy_story": "night-visit", "story_id": night["story"],
                            "price": 700, "material_files": ["photo.png", "second-photo.png"]}],
             }
+            for evidence in (None, {"amount": 699, "reference": "fixture/underpaid"}):
+                try:
+                    stage(stand, db, legacy_ids[3], {**mapping, "payment_reconciliation": evidence}, render_dir)
+                except ValueError as exc:
+                    assert "payment evidence" in str(exc).lower(), exc
+                else:
+                    raise AssertionError("Expected unverified payment to block sale creation")
+            reference = f"fixture-bank/{legacy_ids[3]}"
+            mapping["payment_reconciliation"] = {"amount": 700, "reference": reference}
             assert not stand.search("sales", ["id"], lead_id=lead)
             try:
                 stage(stand, db, legacy_ids[3], {**mapping, "final_file": "missing.mp4"}, render_dir)
@@ -230,6 +239,10 @@ def main():
             chat = stand.call(f"/records/sales/{sale}/partner_chat")["chat_id"]
             before = len(stand.call(f"/chats/{chat}/messages")["data"])
             assert staged["hold"] and not staged["blockers"]
+            order, = stand.search("moroz_order", ["payment_reference"], sale_id=sale)
+            assert order["payment_reference"] == f"legacy-evidence:{reference}"
+            paid, = stand.search("sales", ["amount_paid"], id=sale)
+            assert float(paid["amount_paid"]) == 700
             assert stage(stand, db, legacy_ids[3], mapping, render_dir) == staged
             assert stand.search("sales", ["id"], lead_id=lead) == [{"id": sale}]
             files = stand.search("attachments", ["id"], res_model="sales", res_id=sale, public=False)

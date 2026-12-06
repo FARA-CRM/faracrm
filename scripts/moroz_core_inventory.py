@@ -11,6 +11,7 @@ import re
 import sqlite3
 from collections import Counter
 from contextlib import closing
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 STORY_PRICES = {"gift-under-tree": 400, "night-visit": 700}
@@ -102,8 +103,24 @@ def summarize(connection, source_id):
 def compile_snapshot(connection, source_id, mapping):
     """IDs in mapping name existing FARA records, never paths or file bodies."""
     info = summarize(connection, source_id)
+    reconciliation = mapping.get("payment_reconciliation")
     if "payment_unreconciled" in info["blockers"]:
-        raise ValueError("Resolve legacy payment evidence before staging this snapshot")
+        if not isinstance(reconciliation, dict):
+            raise ValueError("Resolve legacy payment evidence before staging this snapshot")
+        reference = reconciliation.get("reference")
+        if not isinstance(reference, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}", reference):
+            raise ValueError("Use a stable payment evidence identifier")
+        try:
+            verified_amount = Decimal(str(reconciliation.get("amount")))
+        except InvalidOperation as exc:
+            raise ValueError("Payment evidence must include a numeric amount") from exc
+        if not verified_amount.is_finite() or verified_amount != info["total"] or info["total"] <= 0:
+            raise ValueError("Payment evidence amount must match the order total")
+        info["paid"] = info["total"]
+        info["payment_evidence"] = reference
+        info["blockers"].remove("payment_unreconciled")
+    elif reconciliation is not None:
+        raise ValueError("Payment reconciliation requires a conflicting legacy payment")
     old_parts = info.pop("parts")
     bundle = info.pop("bundle")
     parts = mapping.get("parts", [])
