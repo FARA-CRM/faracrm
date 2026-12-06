@@ -11,7 +11,7 @@
 
 5. Сохраните поле `token` из ответа. В MCP-клиенте выберите Streamable HTTP, укажите `https://<ваш-домен>/api/mcp` и передайте `Authorization: Bearer <token>`. Префикс `/api` добавляет прокси FARA. При прямом запросе к backend путь начинается с `/mcp`.
 
-Клиент должен уметь передавать Bearer-токен в заголовке Authorization. Редакция MCP `2026-07-28` использует `server/discover` и передаёт версию в каждом запросе. Клиенты `2025-11-25` и `2025-06-18` подключаются через `initialize`. Все версии используют один URL и один каталог инструментов. Сервер отвечает JSON. OAuth discovery и браузерные запросы с заголовком Origin в этой версии отсутствуют.
+Клиент должен уметь передавать Bearer-токен в заголовке Authorization. Редакция MCP `2026-07-28` использует `server/discover` и передаёт версию в каждом запросе. Эндпоинт поддерживает только эту редакцию. Сервер отвечает JSON. OAuth discovery и браузерные запросы с заголовком Origin в этой версии отсутствуют.
 
 Администратор получает метаданные токенов через `GET /api/mcp-admin/tokens` (до 100 записей, следующая страница через `after_id`) и отзывает токен через `DELETE /api/mcp-admin/tokens/{id}`. Для смены ключа выпустите новый, переключите клиента и отзовите старый. Токен привязан к активному пользователю без прав суперпользователя. Список инструментов дополняет текущие права этого пользователя в CRM. В логах фиксируются идентификаторы токена и пользователя, имя инструмента и результат вызова. Лимит составляет 60 запусков инструмента на токен за календарную минуту.
 
@@ -37,7 +37,7 @@ docker compose -p fara-mcp-local -f docker-compose.dev.yml up -d backend
 
 Дождитесь старта backend и создайте в CRM тестового партнёра с названием `MCP synthetic`, а также обычного активного пользователя с правом чтения партнёров. Выпустите токен для этого пользователя по инструкции выше. При работе напрямую через backend страница Swagger находится по адресу `http://127.0.0.1:8000/docs`. Для административного запроса используйте Bearer и cookie **одной** сессии из ответа `POST /signin`. В Swagger можно выполнить вход на том же origin, затем указать Bearer в **Authorize**, если браузер принял сессионную cookie.
 
-### Проверка обеих версий одним клиентом
+### Проверка клиентом
 
 В отдельном Python-окружении установите `python -m pip install mcp==2.3.0`. Сохраните пример как `mcp_smoke.py` и запустите `python mcp_smoke.py`. Секрет вводится через скрытый запрос. Для прямого доступа к backend укажите `http://127.0.0.1:8000/mcp`.
 
@@ -54,33 +54,32 @@ async def main():
     url = input("MCP URL [http://127.0.0.1:7777/api/mcp]: ").strip()
     url = url or "http://127.0.0.1:7777/api/mcp"
     token = getpass("Тестовый MCP-токен: ")
-    for mode, version in (("auto", "2026-07-28"), ("legacy", "2025-11-25")):
-        async with AsyncClient(
-            headers={"Authorization": f"Bearer {token}"}
-        ) as http:
-            transport = streamable_http_client(url, http_client=http)
-            async with Client(transport, mode=mode) as client:
-                assert client.protocol_version == version, client.protocol_version
-                tools = await client.list_tools()
-                assert "fara_partners_search" in {tool.name for tool in tools.tools}
-                result = await client.call_tool(
-                    "fara_partners_search", {"query": "MCP synthetic"}
-                )
-                assert not result.is_error, result.content
-                assert result.structured_content["partners"]
-                print(version, result.structured_content)
+    async with AsyncClient(
+        headers={"Authorization": f"Bearer {token}"}
+    ) as http:
+        transport = streamable_http_client(url, http_client=http)
+        async with Client(transport, mode="auto") as client:
+            assert client.protocol_version == "2026-07-28", client.protocol_version
+            tools = await client.list_tools()
+            assert "fara_partners_search" in {tool.name for tool in tools.tools}
+            result = await client.call_tool(
+                "fara_partners_search", {"query": "MCP synthetic"}
+            )
+            assert not result.is_error, result.content
+            assert result.structured_content["partners"]
+            print(client.protocol_version, result.structured_content)
 
 
 asyncio.run(main())
 ```
 
-Ожидаются две строки с разными версиями и одной и той же тестовой записью. После проверки отзовите тестовый токен. Для ручной диагностики можно использовать [MCP Inspector](https://github.com/modelcontextprotocol/inspector): выберите Streamable HTTP, укажите тот же URL и Bearer-токен, затем отдельно подключитесь в режимах Modern и Legacy. В каждом режиме проверьте согласованную версию, каталог и вызов `fara_partners_search`.
+Ожидается версия `2026-07-28` и тестовая запись. После проверки отзовите тестовый токен.
 
 ## Автоматические проверки
 
 Из корня репозитория запустите `python -m pytest tests/unit/test_mcp.py -q`. Для PostgreSQL используйте **отдельный локальный экземпляр** и настройки из [tests/README.md](https://github.com/FARA-CRM/faracrm/blob/master/tests/README.md). Фикстуры пересоздают базу `TEST_DB_NAME`. Параметры `DOTORM_DATABASES_POSTGRES__FARA__*` тоже направьте на тестовый экземпляр, а `LOGGER__LOG_LEVEL` задайте явно, если запускаете без локальной конфигурации.
 
-Команда `python -m pytest tests/integration/test_mcp.py -q` проверяет миграцию, ACL, токены и поиск. Чтобы включить оба клиентских сценария в этот прогон, установите `mcp==2.3.0` в тестовое окружение и задайте `FARA_MCP_TEST_SDK=1`.
+Команда `python -m pytest tests/integration/test_mcp.py -q` проверяет миграцию, ACL, токены и поиск. Чтобы включить проверку с Python SDK в этот прогон, установите `mcp==2.3.0` в тестовое окружение и задайте `FARA_MCP_TEST_SDK=1`.
 
 ## Отладка разработчиком
 
@@ -102,11 +101,17 @@ curl.exe -i -X POST http://127.0.0.1:7777/api/mcp -H "Content-Type: application/
 
 ### Inspector в Docker
 
+После включения MCP и применения миграции запустите профиль из корня проекта:
+
 ```powershell
-docker run -d --name fara-mcp-inspector -p 127.0.0.1:6274:6274 ghcr.io/modelcontextprotocol/inspector:2.17.0
-docker logs --tail 30 fara-mcp-inspector
+docker compose -f docker-compose.dev.yml --profile mcp-debug up -d mcp-inspector
 ```
 
-Откройте `http://127.0.0.1:6274`. Добавьте сервер в режиме **Streamable HTTP**. Для CRM, работающей на хосте Docker Desktop, URL из контейнера будет `http://host.docker.internal:7777/api/mcp`. Если Inspector подключён к той же Docker-сети, можно указать внутренний адрес `http://backend:8000/mcp` при условии, что сервис называется `backend`. Для удалённой CRM укажите её точный HTTPS URL. Введите тестовый токен в настройках авторизации Inspector и проверьте **List Tools → fara_partners_search** с аргументом `{"query":"MCP synthetic"}`. Повторите с **Protocol Era: Modern** и **Legacy**, переподключаясь между запусками.
+Откройте `http://127.0.0.1:6274`. В каталоге уже есть **FARA CRM** с режимом **Modern** и URL `http://backend:8000/mcp` внутри сети Compose. В **Server Settings → Authorization** введите Bearer-токен MCP, подключитесь и вызовите `fara_partners_search` с аргументом `{"query":"MCP synthetic"}`. Профиль использует штатный сервис `backend` и не требует отдельной базы или изменения порта CRM.
 
-Для проверки с хоста без Docker можно запустить `npx -y @modelcontextprotocol/inspector@2.17.0 --web`. В этом случае адрес локальной CRM начинается с `http://127.0.0.1:7777`. Держите Inspector доступным только на loopback. После работы контейнер можно остановить командой `docker stop fara-mcp-inspector` и запустить снова через `docker start fara-mcp-inspector`.
+```powershell
+docker compose -f docker-compose.dev.yml --profile mcp-debug logs --tail 30 mcp-inspector
+docker compose -f docker-compose.dev.yml --profile mcp-debug stop mcp-inspector
+```
+
+Если FARA запущена с `-p <проект>`, передавайте то же имя проекта в команды Inspector. Если порт 6274 занят Inspector, запущенным вручную, остановите тот контейнер перед запуском профиля. Каталог пересоздаётся при старте контейнера. Токен вводится в интерфейсе, в репозитории и переменных Compose его нет.

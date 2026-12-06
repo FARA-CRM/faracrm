@@ -46,66 +46,7 @@ async def test_mcp_result_and_errors(monkeypatch):
     async with AsyncClient(
         transport=ASGITransport(app=app),
         base_url="http://test",
-        headers={"MCP-Protocol-Version": "2025-11-25"},
     ) as client:
-
-        async def rpc(method, params=None):
-            return (
-                await client.post(
-                    "/mcp",
-                    json={
-                        "jsonrpc": "2.0",
-                        "id": 1,
-                        "method": method,
-                        "params": params or {},
-                    },
-                )
-            ).json()
-
-        for offered, expected in (
-            ("2025-06-18", "2025-06-18"),
-            ("2025-03-26", "2025-11-25"),
-        ):
-            initialized = await rpc(
-                "initialize",
-                {
-                    "protocolVersion": offered,
-                    "capabilities": {},
-                    "clientInfo": {"name": "regression", "version": "1"},
-                },
-            )
-            assert initialized["result"]["protocolVersion"] == expected
-        listed = await rpc("tools/list")
-        assert listed["result"]["tools"][0]["outputSchema"]["type"] == "object"
-        params = {"name": tool.name, "arguments": {"query": " MCP "}}
-        value = (await rpc("tools/call", params))["result"]
-        assert value["structuredContent"] == {
-            "partners": [{"id": 42, "name": "Test MCP"}]
-        }
-        assert (
-            json.loads(value["content"][0]["text"])
-            == value["structuredContent"]
-        )
-        assert get_access_session() is None
-        assert get_access_memo() is None
-        search.return_value = [SimpleNamespace(id=42, name=None)]
-        result = (await rpc("tools/call", params))["result"]
-        assert result["isError"] and "structuredContent" not in result
-        params["arguments"]["query"] = " "
-        assert (await rpc("tools/call", params))["result"]["isError"]
-        assert (await rpc("tools/call", {"name": "unknown"}))["error"][
-            "code"
-        ] == -32602
-        assert (await rpc("initialize"))["error"]["code"] == -32602
-        assert (
-            await client.post(
-                "/mcp",
-                json={
-                    "jsonrpc": "2.0",
-                    "method": "notifications/initialized",
-                },
-            )
-        ).status_code == 202
 
         async def modern_post(method, metadata, extra_headers=None, **params):
             return await client.post(
@@ -127,6 +68,58 @@ async def test_mcp_result_and_errors(monkeypatch):
             api.META_PREFIX + "protocolVersion": api.MODERN_VERSION,
             api.META_PREFIX + "clientCapabilities": {},
         }
+
+        async def rpc(method, params=None):
+            params = params or {}
+            headers = {"Mcp-Name": params["name"]} if "name" in params else {}
+            return (
+                await modern_post(method, metadata, headers, **params)
+            ).json()
+
+        assert (await rpc("initialize"))["error"]["code"] == -32601
+        old_handshake = await client.post(
+            "/mcp",
+            json={
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {"protocolVersion": "2025-11-25"},
+            },
+        )
+        assert old_handshake.status_code == 400
+        assert "result" not in old_handshake.json()
+        for version in ("2025-11-25", "2025-06-18"):
+            old = await modern_post(
+                "tools/list",
+                {**metadata, api.META_PREFIX + "protocolVersion": version},
+                {"MCP-Protocol-Version": version},
+            )
+            assert old.status_code == 400
+            assert old.json()["error"]["data"]["supported"] == [
+                api.MODERN_VERSION
+            ]
+
+        listed = await rpc("tools/list")
+        assert listed["result"]["tools"][0]["outputSchema"]["type"] == "object"
+        params = {"name": tool.name, "arguments": {"query": " MCP "}}
+        value = (await rpc("tools/call", params))["result"]
+        assert value["structuredContent"] == {
+            "partners": [{"id": 42, "name": "Test MCP"}]
+        }
+        assert (
+            json.loads(value["content"][0]["text"])
+            == value["structuredContent"]
+        )
+        assert get_access_session() is None
+        assert get_access_memo() is None
+        search.return_value = [SimpleNamespace(id=42, name=None)]
+        result = (await rpc("tools/call", params))["result"]
+        assert result["isError"] and "structuredContent" not in result
+        params["arguments"]["query"] = " "
+        assert (await rpc("tools/call", params))["result"]["isError"]
+        assert (await rpc("tools/call", {"name": "unknown"}))["error"][
+            "code"
+        ] == -32602
         discovered = (await modern_post("server/discover", metadata)).json()[
             "result"
         ]

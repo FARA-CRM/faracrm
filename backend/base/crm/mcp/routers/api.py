@@ -26,9 +26,7 @@ from backend.base.system.dotorm.dotorm.access import (
 )
 
 logger = logging.getLogger(__name__)
-LEGACY_VERSIONS = ("2025-11-25", "2025-06-18")
 MODERN_VERSION = "2026-07-28"
-VERSIONS = (MODERN_VERSION, *LEGACY_VERSIONS)
 META_PREFIX = "io.modelcontextprotocol/"
 SERVER_INFO = {"name": "FARA CRM", "version": "1.0.0"}
 
@@ -106,16 +104,14 @@ def tool_error(message: str) -> dict:
     return {"isError": True, "content": [{"type": "text", "text": message}]}
 
 
-def rpc(message_id, *, result=None, error=None, status=200, modern=False):
+def rpc(message_id, *, result=None, error=None, status=200):
     body = {"jsonrpc": "2.0", "id": message_id}
     if error is None:
-        if modern:
-            result = {
-                **result,
-                "resultType": "complete",
-                "_meta": {META_PREFIX + "serverInfo": SERVER_INFO},
-            }
-        body["result"] = result
+        body["result"] = {
+            **result,
+            "resultType": "complete",
+            "_meta": {META_PREFIX + "serverInfo": SERVER_INFO},
+        }
     else:
         body["error"] = {"code": error[0], "message": error[1]}
         if len(error) == 3:
@@ -136,7 +132,7 @@ def validate_modern_request(request, method, params, meta, body_version):
         return (
             -32022,
             "Unsupported protocol version",
-            {"supported": list(VERSIONS), "requested": body_version},
+            {"supported": [MODERN_VERSION], "requested": body_version},
         )
     if request.headers.get("mcp-method") != method:
         return (-32020, "Mcp-Method does not match request method")
@@ -170,7 +166,6 @@ async def handle_mcp(request: Request):
         raise HTTPException(403)
     env = request.app.state.env
     token = await authenticate(env, request.headers.get("authorization", ""))
-    version = request.headers.get("mcp-protocol-version")
 
     if (
         request.headers.get("content-type", "")
@@ -201,68 +196,32 @@ async def handle_mcp(request: Request):
     method = message["method"]
     params = message.get("params", {})
     if not isinstance(params, dict):
-        return rpc(message_id, error=(-32602, "Invalid params"))
+        return rpc(message_id, error=(-32602, "Invalid params"), status=400)
 
     meta = params.get("_meta")
     meta = meta if isinstance(meta, dict) else {}
     body_version = meta.get(META_PREFIX + "protocolVersion")
-    modern = (
-        method == "server/discover"
-        or META_PREFIX + "protocolVersion" in meta
-        or (version is not None and version not in LEGACY_VERSIONS)
+    if message_id is None:
+        raise HTTPException(400, "MCP over HTTP requires a request")
+    reply = partial(rpc, message_id)
+    error = validate_modern_request(
+        request, method, params, meta, body_version
     )
-    reply = partial(rpc, message_id, modern=modern)
-    if modern:
-        if message_id is None:
-            raise HTTPException(400, "Modern MCP over HTTP requires a request")
-        error = validate_modern_request(
-            request, method, params, meta, body_version
-        )
-        if error is not None:
-            return reply(error=error, status=400)
-        if method == "server/discover":
-            return reply(
-                result={
-                    "supportedVersions": [MODERN_VERSION],
-                    "capabilities": {"tools": {}},
-                    "ttlMs": 0,
-                    "cacheScope": "private",
-                }
-            )
-        if method == "initialize":
-            return reply(error=(-32601, "Method not found"))
-    else:
-        if message_id is None:
-            return Response(status_code=202)
-        if method != "initialize" and version is None:
-            raise HTTPException(400, "MCP-Protocol-Version is required")
-
-    await mark_used(env, token["id"])
-    if method == "initialize":
-        requested = params.get("protocolVersion")
-        info = params.get("clientInfo")
-        if (
-            not isinstance(requested, str)
-            or not isinstance(params.get("capabilities"), dict)
-            or not isinstance(info, dict)
-            or not all(
-                isinstance(info.get(key), str) for key in ("name", "version")
-            )
-        ):
-            return reply(error=(-32602, "Invalid initialize params"))
+    if error is not None:
+        return reply(error=error, status=400)
+    if method == "server/discover":
         return reply(
             result={
-                "protocolVersion": (
-                    requested
-                    if requested in LEGACY_VERSIONS
-                    else LEGACY_VERSIONS[0]
-                ),
+                "supportedVersions": [MODERN_VERSION],
                 "capabilities": {"tools": {}},
-                "serverInfo": SERVER_INFO,
-            },
+                "ttlMs": 0,
+                "cacheScope": "private",
+            }
         )
-    if method == "ping":
-        return reply(result={})
+    if method not in ("tools/list", "tools/call"):
+        return reply(error=(-32601, "Method not found"))
+
+    await mark_used(env, token["id"])
 
     tools = {
         name: tool
@@ -271,8 +230,7 @@ async def handle_mcp(request: Request):
     }
     if method == "tools/list":
         result = {"tools": [tool.describe() for tool in tools.values()]}
-        if modern:
-            result.update(ttlMs=0, cacheScope="private")
+        result.update(ttlMs=0, cacheScope="private")
         return reply(result=result)
     if method != "tools/call":
         return reply(error=(-32601, "Method not found"))
