@@ -81,3 +81,32 @@ asyncio.run(main())
 Из корня репозитория запустите `python -m pytest tests/unit/test_mcp.py -q`. Для PostgreSQL используйте **отдельный локальный экземпляр** и настройки из [tests/README.md](https://github.com/FARA-CRM/faracrm/blob/master/tests/README.md). Фикстуры пересоздают базу `TEST_DB_NAME`. Параметры `DOTORM_DATABASES_POSTGRES__FARA__*` тоже направьте на тестовый экземпляр, а `LOGGER__LOG_LEVEL` задайте явно, если запускаете без локальной конфигурации.
 
 Команда `python -m pytest tests/integration/test_mcp.py -q` проверяет миграцию, ACL, токены и поиск. Чтобы включить оба клиентских сценария в этот прогон, установите `mcp==2.3.0` в тестовое окружение и задайте `FARA_MCP_TEST_SDK=1`.
+
+## Отладка разработчиком
+
+Сначала проверьте, что backend поднялся и endpoint доступен. Для включённого MCP запрос без токена должен вернуть `401`, даже с пустым телом.
+
+```powershell
+docker compose -p fara-mcp-local -f docker-compose.dev.yml ps
+docker compose -p fara-mcp-local -f docker-compose.dev.yml logs --tail 100 backend
+curl.exe -i -X POST http://127.0.0.1:7777/api/mcp -H "Content-Type: application/json" -d "{}"
+```
+
+| Симптом | Что проверить |
+| --- | --- |
+| `404` | `FARA_MCP_ENABLED=1`, наличие приложения MCP и путь: `/api/mcp` через прокси или `/mcp` напрямую. |
+| `401` | Токен MCP, срок действия, отзыв и активность владельца. Токен входа в CRM нужен только административному API. |
+| `400` и `-32020` | Для Modern заголовки `Mcp-Method`, `Mcp-Name` и версия должны совпадать с телом запроса. |
+| `-32602` при вызове | Имя инструмента, разрешён ли он токену и корректна ли форма запроса. Сначала свериться с `tools/list`. |
+| `isError: true`, `Access denied` | Роли, ACL и права полей владельца токена. |
+
+### Inspector в Docker
+
+```powershell
+docker run -d --name fara-mcp-inspector -p 127.0.0.1:6274:6274 ghcr.io/modelcontextprotocol/inspector:2.17.0
+docker logs --tail 30 fara-mcp-inspector
+```
+
+Откройте `http://127.0.0.1:6274`. Добавьте сервер в режиме **Streamable HTTP**. Для CRM, работающей на хосте Docker Desktop, URL из контейнера будет `http://host.docker.internal:7777/api/mcp`. Если Inspector подключён к той же Docker-сети, можно указать внутренний адрес `http://backend:8000/mcp` при условии, что сервис называется `backend`. Для удалённой CRM укажите её точный HTTPS URL. Введите тестовый токен в настройках авторизации Inspector и проверьте **List Tools → fara_partners_search** с аргументом `{"query":"MCP synthetic"}`. Повторите с **Protocol Era: Modern** и **Legacy**, переподключаясь между запусками.
+
+Для проверки с хоста без Docker можно запустить `npx -y @modelcontextprotocol/inspector@2.17.0 --web`. В этом случае адрес локальной CRM начинается с `http://127.0.0.1:7777`. Держите Inspector доступным только на loopback. После работы контейнер можно остановить командой `docker stop fara-mcp-inspector` и запустить снова через `docker start fara-mcp-inspector`.
