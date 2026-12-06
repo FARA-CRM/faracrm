@@ -254,22 +254,23 @@ async def customer_catalog(models, channel, kind):
 async def support_history(db, route):
     rows = await db.execute("""
         WITH requests AS (
-            SELECT message.id, message.body
+            SELECT message.id, message.body, message.create_datetime, entry.archived_outgoing
             FROM moroz_support_message AS entry
             JOIN chat_message AS message ON message.id=entry.message_id
             WHERE entry.partner_id=%s AND message.chat_id=%s AND message.connector_id=%s
-              AND message.author_partner_id=entry.partner_id AND NOT message.is_deleted
+              AND (message.author_partner_id=entry.partner_id OR entry.archived_outgoing) AND NOT message.is_deleted
         ), messages AS (
-            SELECT id, body, 'incoming' AS direction FROM requests
+            SELECT id, body, create_datetime, CASE WHEN archived_outgoing THEN 'outgoing' ELSE 'incoming' END AS direction
+            FROM requests
             UNION ALL
-            SELECT reply.id, reply.body, 'outgoing' AS direction
-            FROM chat_message AS reply JOIN requests ON reply.parent_id=requests.id
+            SELECT reply.id, reply.body, reply.create_datetime, 'outgoing' AS direction
+            FROM chat_message AS reply JOIN requests ON reply.parent_id=requests.id AND NOT requests.archived_outgoing
             WHERE reply.chat_id=%s AND reply.connector_id=%s AND reply.author_user_id IS NOT NULL
               AND reply.message_type='comment' AND NOT reply.is_deleted AND NOT reply.send_failed
               AND EXISTS(SELECT 1 FROM chat_external_message AS sent
                          WHERE sent.message_id=reply.id AND sent.connector_id=reply.connector_id)
         )
-        SELECT * FROM messages ORDER BY id DESC LIMIT 50
+        SELECT * FROM messages ORDER BY create_datetime DESC, id DESC LIMIT 50
     """, (route["partner_id"], route["chat_id"], route["connector_id"], route["chat_id"], route["connector_id"]))
     return [{"direction": row["direction"], "text": row["body"]} for row in reversed(rows)]
 

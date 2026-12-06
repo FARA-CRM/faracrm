@@ -104,6 +104,19 @@ def verify(config):
         assert guest.post(ROUTE, {**data, "action": "support_list"})["messages"] == [
             *expected_support, {"direction": "outgoing", "text": "Ответ оператора"},
         ]
+        lead, = operator.search("leads", ["id"], connector_id=connector["connector_id"]["id"])
+        archive = {"lead_id": lead["id"], "channel_id": slot["channel_id"], "external_chat_key": str(slot["user"]),
+                   "entries": [
+                       {"source_key": token_hex(32), "direction": "incoming", "timestamp": 1700000000, "text": "Старый вопрос"},
+                       {"source_key": token_hex(32), "direction": "outgoing", "timestamp": 1700000010, "text": "Старый ответ"},
+                   ]}
+        target = "/moroz-orders/migration/support-history"
+        assert operator.post(target, archive) == {"chat_id": chat_id, "imported": 2}
+        assert operator.post(target, archive) == {"chat_id": chat_id, "imported": 0}
+        assert guest.post(ROUTE, {**data, "action": "support_list"})["messages"] == [
+            {"direction": "incoming", "text": "Старый вопрос"}, {"direction": "outgoing", "text": "Старый ответ"},
+            *expected_support, {"direction": "outgoing", "text": "Ответ оператора"},
+        ]
         qr_attachment = upload(operator, draft_sale, "test-qr.png", "image/png", qr_sample())
         draft = {**data, "id": str(draft_sale)}
         encoded = b64encode(qr_sample()).decode()

@@ -123,6 +123,7 @@ class MorozSupportMessage(AuditMixin, DotModel):
 
     id: int = Integer(primary_key=True)
     request_key: str = Char(max_length=64, required=True, unique=True, copy=False)
+    archived_outgoing: bool = Boolean(default=False, copy=False)
     partner_id: "Partner" = Many2one(lambda: env.models.partner, required=True, ondelete="cascade")
     message_id: "ChatMessage" = Many2one(lambda: env.models.chat_message, required=True, unique=True, ondelete="cascade")
 
