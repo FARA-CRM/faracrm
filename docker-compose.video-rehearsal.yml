@@ -1,0 +1,24 @@
+services:
+  backend:
+    environment:
+      AUTH__COOKIE_SECURE: "false"
+      WEB_WORKERS: "1"
+      LOGGER__LOG_LEVEL: INFO
+      CRON__CHECK_INTERVAL: "5"
+      FARA_VIDEO_REHEARSAL: "1"
+      FARA_VIDEO_ENCRYPTION_KEY: ${FARA_VIDEO_ENCRYPTION_KEY:?Set an isolated rehearsal encryption key}
+    ports: !reset []
+    volumes:
+      - ./tests/fixtures/video-rehearsal.mp4:/run/fara-video/rehearsal.mp4:ro
+  frontend:
+    ports: !override
+      - "127.0.0.1:8941:80"
+    volumes:
+      - filestore_docker:/app/filestore:ro
+    networks:
+      - default
+      - ingress
+networks:
+  default:
+    internal: true
+  ingress:

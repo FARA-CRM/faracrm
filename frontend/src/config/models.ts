@@ -14,9 +14,25 @@ export interface ModelConfig {
 }
 
 export const modelsConfig: Record<string, ModelConfig> = {
+<<<<<<< HEAD
   moroz_story: { fields: ['name', 'code', 'description', 'product_id', 'active'] },
   moroz_story_example: { fields: ['name', 'story_id', 'public_url', 'active'] },
   moroz_channel: { fields: ['name', 'connector_id', 'funnel_id', 'active'] },
+=======
+  video_generation: {
+    menu: MenuGroups.video_generation,
+    list: () => import('@/fara_video_generation/History').then(m => ({ default: m.HistoryList })),
+    form: () => import('@/fara_video_generation/History').then(m => ({ default: m.HistoryForm })),
+  },
+  video_minimax_settings: {
+    menu: MenuGroups.video_minimax,
+    list: () => import('@/fara_video_minimax/List'),
+  },
+  video_kling_settings: {
+    menu: MenuGroups.video_kling,
+    list: () => import('@/fara_video_kling/List'),
+  },
+>>>>>>> e84be93 (Add MiniMax and Kling video generation apps)
   // === Stock ===
   products: {
     menu: MenuGroups.stock,

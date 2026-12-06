@@ -12,6 +12,7 @@ export const Toolbar = <RecordType extends FaraRecord>({
   selectedRecords,
   fields,
   massActions,
+  readOnly,
   extraActions,
   onClearSelection,
   onExportSelected,
@@ -21,6 +22,7 @@ export const Toolbar = <RecordType extends FaraRecord>({
   selectedRecords: RecordType[];
   fields?: GetListField[];
   massActions?: boolean;
+  readOnly?: boolean;
   extraActions?: React.ReactNode;
   onClearSelection?: () => void;
   /** Экспорт выбранных строк в Excel (пункт меню Actions). */
@@ -82,7 +84,7 @@ export const Toolbar = <RecordType extends FaraRecord>({
         direction="row"
         wrap="nowrap">
         <Flex gap="xs" align="center">
-          <NewButton />
+          {!readOnly && <NewButton />}
           {columnsControl}
           {extraActions}
         </Flex>

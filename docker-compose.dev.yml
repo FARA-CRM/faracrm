@@ -131,6 +131,7 @@ services:
     #   - .env
     environment:
       FARA_MCP_ENABLED: ${FARA_MCP_ENABLED:-0}
+      FARA_VIDEO_ENCRYPTION_KEY: ${FARA_VIDEO_ENCRYPTION_KEY:-}
       # DB config (env_nested_delimiter="__")
 
       DOTORM_DATABASES_POSTGRES__FARA__HOST: postgres

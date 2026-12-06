@@ -49,6 +49,27 @@ export {
 
 const menuTree: GroupConfig[] = [
   {
+    group: 'video_generation',
+    submenus: [{
+      model: 'video_generation',
+      visibleForRoles: ['system_admin', 'video_generation_viewer', 'video_generation_operator'],
+    }],
+  },
+  {
+    group: 'video_minimax',
+    submenus: [{
+      model: 'video_minimax_settings',
+      visibleForRoles: ['system_admin', 'video_generation_operator'],
+    }],
+  },
+  {
+    group: 'video_kling',
+    submenus: [{
+      model: 'video_kling_settings',
+      visibleForRoles: ['system_admin', 'video_generation_operator'],
+    }],
+  },
+  {
     group: 'communication',
     submenus: [
       // Разделы и фильтры чатов — квадраты сайдбара и чипы над списком.

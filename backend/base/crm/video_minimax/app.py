@@ -1,0 +1,28 @@
+from backend.base.crm.security.acl_post_init_mixin import ACL
+from backend.base.system.core.app import App
+from ..video_generation.app import OPERATOR_ROLE
+from ..video_generation.models import VideoProviderSettings
+
+
+class MiniMaxSettings(VideoProviderSettings):
+    __table__ = "video_minimax_settings"
+
+
+class VideoMiniMaxApp(App):
+    info = {
+        "name": "MiniMax",
+        "summary": "MiniMax video generation",
+        "ui_menu": True,
+        "ui_menu_name": "video_minimax",
+        "category": "Media",
+        "version": "1.0.0.0",
+        "author": "FARA ERP",
+        "license": "FARA CRM License v1.0",
+        "depends": ["video_generation"],
+        "post_init": True,
+        "auto_install": False,
+    }
+    ROLE_ACL = {
+        "system_admin": {"video_minimax_settings": ACL.READ_ONLY},
+        OPERATOR_ROLE: {"video_minimax_settings": ACL.READ_ONLY},
+    }

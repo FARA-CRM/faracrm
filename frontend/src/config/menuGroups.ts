@@ -11,6 +11,7 @@ import {
   IconCheckupList,
   IconBuildingStore,
   IconSpeakerphone,
+  IconVideo,
 } from '@tabler/icons-react';
 
 export const MenuGroups = {
@@ -109,6 +110,27 @@ export const MenuGroups = {
     labelKey: 'marketplace:menu.title',
     Icon: IconBuildingStore,
     order: 80,
+  },
+  video_generation: {
+    id: 'category_video_generation',
+    label: 'История генераций',
+    labelKey: 'video_generation:menu.video_generation',
+    Icon: IconVideo,
+    order: 72,
+  },
+  video_minimax: {
+    id: 'category_video_minimax',
+    label: 'MiniMax',
+    labelKey: 'video_generation:menu.minimax',
+    Icon: IconVideo,
+    order: 73,
+  },
+  video_kling: {
+    id: 'category_video_kling',
+    label: 'Kling',
+    labelKey: 'video_generation:menu.kling',
+    Icon: IconVideo,
+    order: 74,
   },
   settings: {
     id: 'category_settings',
