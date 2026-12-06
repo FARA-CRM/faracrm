@@ -95,6 +95,7 @@ class MorozStoryExample(AuditMixin, DotModel):
 class MorozChannel(AuditMixin, DotModel):
     __table__ = "moroz_channel"
 
+    start_video: bool = Boolean(default=False)
     catalog_key: str | None = Char(max_length=32, index=True)
 
     id: int = Integer(primary_key=True)

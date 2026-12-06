@@ -232,15 +232,18 @@ async def handle_incoming(ctx):
     text = (ctx.adapter.text or "").strip()
     if not ctx.author_partner_id or not ctx.lead_id or not is_direct(ctx):
         return
-    if text not in ("/video", "/done", "/receipt") and not text.startswith(("/story", "/bundle ", "/frame ", "/voice ")) and not ctx.attachments_payload:
+    start = ctx.strategy.strategy_type == "telegram" and text in ("/start", "/start video")
+    if not start and text not in ("/video", "/done", "/receipt") and not text.startswith(("/story", "/bundle ", "/frame ", "/voice ")) and not ctx.attachments_payload:
         return
     models = ctx.env.models
     channel = await models.moroz_channel.sudo().search_one(
         filter=[("connector_id", "=", ctx.connector.id), ("active", "=", True)],
-        fields=["id", "funnel_id", "catalog_key"],
+        fields=["id", "funnel_id", "catalog_key", "start_video"],
     )
-    if not channel:
+    if not channel or (start and not channel.start_video):
         return
+    if start:
+        text = "/video"
     external = await models.chat_external_chat.sudo().search(
         filter=[("chat_id", "=", ctx.chat_id), ("connector_id", "=", ctx.connector.id)],
         fields=["external_id"], limit=2,

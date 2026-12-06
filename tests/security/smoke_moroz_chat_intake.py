@@ -138,12 +138,14 @@ def verify(stand, cash, operator, kind, event, story_code, suffix, agent=None, c
     })
     channel = stand.create("moroz_channel", {
         "name": f"{kind} fixture {suffix}", "connector_id": connector, "active": True,
+        "start_video": kind == "telegram",
     })
     stamp = int(time.time())
     account = 10000000 + 2 * int(suffix, 16) + (kind == "max_bot")
     path = f"/chat/webhook/{webhook}/{connector}"
+    first_command = "/start" if kind == "telegram" else "/video"
     for payload in [
-        event(1, account, stamp, "/video"), event(1, account, stamp, "/video"),
+        event(1, account, stamp, first_command), event(1, account, stamp, first_command),
         event(2, account, stamp, "/video"), event(3, account, stamp, f"/story {story_code}"),
         event(4, account, stamp, photo=True), event(4, account, stamp, photo=True),
         event(5, account, stamp, "/done"),
