@@ -2,8 +2,7 @@
   "customerLeads": "Customer leads",
   "openCustomerLead": "Open customer lead",
   "customerLeadsUnavailable": "Leads unavailable",
-  "customerLeadsLoading": "Loading leads…",
-  "customerLeadsEmpty": "No active leads",
+  "createCustomerLead": "Create lead",
   "menu": {
     "chats": "Chats",
     "chat_connector": "Connectors",

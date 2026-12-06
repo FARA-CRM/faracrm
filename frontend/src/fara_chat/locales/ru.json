@@ -2,8 +2,7 @@
   "customerLeads": "Лиды клиента",
   "openCustomerLead": "Открыть лид клиента",
   "customerLeadsUnavailable": "Лиды недоступны",
-  "customerLeadsLoading": "Загрузка лидов…",
-  "customerLeadsEmpty": "Активных лидов нет",
+  "createCustomerLead": "Создать лид",
   "menu": {
     "chats": "Чаты",
     "chat_connector": "Коннекторы",
