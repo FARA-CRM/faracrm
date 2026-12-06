@@ -10,7 +10,7 @@ from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 from moroz_core_inventory import compile_snapshot, connect, inventory
-from moroz_core_stage import stage
+from moroz_core_stage import stage, stage_batch
 from smoke_moroz_chat_intake import Stand, expect_error, max_bot, qr_sample, telegram
 
 VIDEO = Path(__file__).resolve().parents[1] / "fixtures" / "video-rehearsal.mp4"
@@ -32,7 +32,8 @@ def fixture(path, legacy_ids):
           ('{legacy_ids[0]}',101,'payment','night-visit',NULL,NULL,NULL,1000),
           ('{legacy_ids[1]}',102,'render','night-visit',1001,700,NULL,1000),
           ('{legacy_ids[2]}',103,'confirmed','gift-under-tree',1001,1000,'{legacy_ids[2]}',1000),
-          ('{legacy_ids[3]}',104,'confirmed','night-visit',1001,NULL,NULL,1000);
+          ('{legacy_ids[3]}',104,'confirmed','night-visit',1001,NULL,NULL,1000),
+          ('{legacy_ids[4]}',104,'story',NULL,NULL,NULL,NULL,1002);
         INSERT INTO video_order_renders VALUES
           ('{legacy_ids[1]}','running','pending','none'),
           ('{legacy_ids[2]}','ready','bundle','none'),
@@ -127,7 +128,7 @@ def verified_stage(stand, payload, expected_blockers):
 def main():
     stand = Stand()
     suffix = uuid4().hex[:6]
-    legacy_ids = [uuid4().hex[:10].upper() for _ in range(4)]
+    legacy_ids = [uuid4().hex[:10].upper() for _ in range(5)]
     catalog_rows, bundle_id = catalog(stand, suffix)
     night, gift = catalog_rows["night-visit"], catalog_rows["gift-under-tree"]
     channel, account, webhook, stamp = make_sale(
@@ -145,7 +146,7 @@ def main():
     with TemporaryDirectory(prefix="moroz-migration-") as directory:
         path = Path(directory) / "core-fixture.sqlite3"
         fixture(path, legacy_ids)
-        assert inventory(path)["states"] == {"delivered": 1, "payment": 1, "production": 2}
+        assert inventory(path)["states"] == {"delivered": 1, "payment": 1, "production": 2, "story": 1}
         render_dir = path.parent / "renders"
         render_dir.mkdir()
         (render_dir / f"{legacy_ids[3]}.mp4").write_bytes(VIDEO.read_bytes())
@@ -157,7 +158,7 @@ def main():
         origins = [f"moroz:{namespace}:order:{legacy_ids[index]}"
                    for namespace, index in (("pilot", 0), ("pilot", 1), ("handoff", 1))]
         assert inventory(path, sale_origins=origins)["sale_origin_coverage"] == {
-            "exact": 1, "ambiguous": 1, "missing": 2,
+            "exact": 1, "ambiguous": 1, "missing": 3,
         }
         with closing(connect(path)) as db:
             sale, channel, account, chat, _, _ = make_sale(stand, "telegram", telegram, suffix, [night], source_id=legacy_ids[0])
@@ -248,7 +249,22 @@ def main():
             else:
                 raise AssertionError("Expected missing file check before creating a sale")
             assert not stand.search("sales", ["id"], lead_id=lead)
-            staged = stage(stand, db, legacy_ids[3], mapping, render_dir)
+            open_mapping = {
+                "lead_id": lead, "channel_id": channel, "external_chat_key": str(account),
+            }
+            batch_mapping = {legacy_ids[4]: open_mapping, legacy_ids[3]: mapping}
+            batch = stage_batch(stand, db, batch_mapping, render_dir)
+            assert all("result" in entry for entry in batch.values()), batch
+            assert stage_batch(stand, db, batch_mapping, render_dir) == batch
+            partial = stage_batch(stand, db, {
+                legacy_ids[3]: {**mapping, "final_file": "missing.mp4"},
+                legacy_ids[4]: open_mapping,
+            }, render_dir)
+            assert partial[legacy_ids[3]] == {"error": "Source file is missing"}
+            assert partial[legacy_ids[4]] == batch[legacy_ids[4]]
+            active = batch[legacy_ids[4]]["result"]
+            assert active["state"] == "story" and active["hold"]
+            staged = batch[legacy_ids[3]]["result"]
             sale = staged["sale_id"]
             chat = stand.call(f"/records/sales/{sale}/partner_chat")["chat_id"]
             before = len(stand.call(f"/chats/{chat}/messages")["data"])
@@ -258,14 +274,14 @@ def main():
             paid, = stand.search("sales", ["amount_paid"], id=sale)
             assert float(paid["amount_paid"]) == 700
             assert stage(stand, db, legacy_ids[3], mapping, render_dir) == staged
-            assert stand.search("sales", ["id"], lead_id=lead) == [{"id": sale}]
+            assert {row["id"] for row in stand.search("sales", ["id"], lead_id=lead)} == {sale, active["sale_id"]}
             files = stand.search("attachments", ["id"], res_model="sales", res_id=sale, public=False)
             assert len(files) == 4, files
             assert stand.post(f"/moroz-orders/migration/by-sale/{sale}/release", {"cutover_reference": "isolated rehearsal"})["hold"] is False
             assert stand.post(f"/moroz-orders/by-sale/{sale}/deliver", {})["delivery_state"] == "sent"
             assert stand.post(f"/moroz-orders/by-sale/{sale}/deliver-circle", {})["circle_state"] == "sent"
             assert len(stand.call(f"/chats/{chat}/messages")["data"]) == before
-            print(f"Delivered historical order: sale {sale}, original and square preserved without resend")
+            print(f"Delivered historical order: sale {sale}, original and square preserved without resend, active sale {active['sale_id']} shares the chat")
 
 
 if __name__ == "__main__":

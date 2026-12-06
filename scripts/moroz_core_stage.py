@@ -7,6 +7,7 @@ from hashlib import sha1
 import json
 import os
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from moroz_core_inventory import compile_snapshot, connect, read_order
@@ -171,10 +172,36 @@ def stage(api, db, source_id, mapping, root):
     return api.post("/moroz-orders/migration/stage", payload)
 
 
+def stage_batch(api, db, mappings, root):
+    if not isinstance(mappings, dict) or not mappings:
+        raise ValueError("Expected a mapping keyed by Core order ID")
+
+    results = {}
+    for source_id, mapping in mappings.items():
+        try:
+            if not isinstance(mapping, dict):
+                raise ValueError("Expected an order mapping")
+            results[source_id] = {"result": stage(api, db, source_id, mapping, root)}
+        except HTTPError as exc:
+            if exc.code not in (404, 409, 422):
+                raise
+            with exc:
+                try:
+                    detail = json.load(exc).get("detail")
+                except ValueError:
+                    detail = None
+            results[source_id] = {"error": detail if isinstance(detail, str) else f"HTTP {exc.code}"}
+        except FileNotFoundError:
+            results[source_id] = {"error": "Source file is missing"}
+        except (ValueError, KeyError) as exc:
+            results[source_id] = {"error": str(exc)}
+    return results
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("snapshot", type=Path)
-    parser.add_argument("source_id")
+    parser.add_argument("source_id", help="Core order ID, or batch for mappings keyed by order ID")
     parser.add_argument("mapping", type=Path)
     parser.add_argument("asset_directory", type=Path)
     args = parser.parse_args()
@@ -183,6 +210,12 @@ if __name__ == "__main__":
         parser.error("Set MOROZ_MIGRATION_TOKEN to the FARA 8951 administrator token")
     with closing(connect(args.snapshot)) as db:
         db.execute("BEGIN")
-        result = stage(Fara(token), db, args.source_id, json.loads(args.mapping.read_text(encoding="utf-8")),
-                       args.asset_directory)
+        api = Fara(token)
+        mapping = json.loads(args.mapping.read_text(encoding="utf-8"))
+        if args.source_id == "batch":
+            result = stage_batch(api, db, mapping, args.asset_directory)
+        else:
+            result = stage(api, db, args.source_id, mapping, args.asset_directory)
     print(json.dumps(result, ensure_ascii=False))
+    if args.source_id == "batch" and any("error" in entry for entry in result.values()):
+        raise SystemExit(1)
