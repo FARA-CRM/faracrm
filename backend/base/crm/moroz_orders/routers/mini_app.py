@@ -1,4 +1,4 @@
-"""Read-only, messenger-authenticated order list for the Mini App."""
+"""Messenger-authenticated Mini App order details and private media."""
 
 from hashlib import sha256
 import hmac
@@ -8,11 +8,19 @@ from time import time
 from typing import Annotated, Literal
 from urllib.parse import parse_qsl
 
-from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import JSONResponse
-from pydantic import BaseModel, StringConstraints
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import JSONResponse, Response
+from pydantic import BaseModel, StringConstraints, model_validator
 
-router_public = APIRouter(prefix="/moroz-orders/mini-app", tags=["Moroz Mini App"])
+from backend.base.crm.auth_token.app import AuthTokenApp
+
+from ..delivery import FILE_FIELDS, MAX_DELIVERY
+from ..media import load_private_file, picture_info
+
+router_public = APIRouter(
+    prefix="/moroz-orders/mini-app", tags=["Moroz Mini App"],
+    dependencies=[Depends(AuthTokenApp.use_anonymous_session)],
+)
 
 STATUS = {
     "story": "Выберите сюжет", "materials": "Ждём материалы", "payment": "Ждём оплату",
@@ -24,7 +32,17 @@ STATUS = {
 class Launch(BaseModel, extra="forbid"):
     platform: Literal["telegram", "max"]
     init_data: Annotated[str, StringConstraints(min_length=1, max_length=16000)]
-    action: Literal["list"] = "list"
+    action: Literal["list", "detail", "media"] = "list"
+    id: Annotated[str, StringConstraints(pattern=r"^(?:[1-9][0-9]{0,18}|[A-F0-9]{10})$")] | None = None
+    kind: Literal["video", "qr"] | None = None
+
+    @model_validator(mode="after")
+    def require_target(self):
+        if self.action != "list" and self.id is None:
+            raise ValueError("An order ID is required")
+        if (self.action == "media") != (self.kind is not None):
+            raise ValueError("A media request requires a kind")
+        return self
 
 
 def launch_user(data, key):
@@ -58,8 +76,50 @@ def platform_config(platform):
     return channel, key
 
 
+NO_CACHE = {"Cache-Control": "no-store"}
+
+
+def order_summary(row):
+    intake_key = row["intake_key"]
+    order_id = intake_key.removeprefix("legacy:core:") if intake_key.startswith("legacy:core:") else str(row["sale_id"])
+    status = STATUS.get(row["state"], "В работе")
+    if row["migration_hold"]:
+        status = "Заказ на сверке"
+    elif row["state"] == "payment" and row["receipt_id"]:
+        status = "Проверяем оплату"
+    return {"id": order_id, "story": row["story"], "status": status, "action": "resume"}
+
+
+def available_media(row):
+    paid = row["amount_total"] > 0 and row["amount_paid"] == row["amount_total"]
+    enabled = not row["migration_hold"]
+    ready = enabled and paid and row["state"] in ("ready", "delivered") and bool(row["result_id"])
+    qr = (enabled and row["state"] == "payment" and row["amount_total"] > 0 and not row["amount_paid"]
+          and not row["receipt_id"] and row["qr_state"] == "sent" and row["qr_amount"] == row["amount_total"]
+          and bool(row["qr_attachment_id"]))
+    return paid, ready, qr
+
+
+async def order_media(models, row, kind, ready, qr):
+    if kind == "qr" and qr:
+        data = await load_private_file(models, row["qr_attachment_id"], "sales", row["sale_id"])
+        image = picture_info(data)
+        if image:
+            return Response(data, media_type=image[1], headers=NO_CACHE)
+    if kind == "video" and ready:
+        source = await models.attachment.sudo().search_one(
+            filter=[("id", "=", row["result_id"]), ("res_model", "=", "sales"), ("res_id", "=", row["sale_id"]),
+                    ("public", "=", False), ("mimetype", "=", "video/mp4")], fields=FILE_FIELDS,
+        )
+        if source and source.size and 0 < source.size <= MAX_DELIVERY:
+            data = await source.sudo().read_content()
+            if data and len(data) <= MAX_DELIVERY and data[4:8] == b"ftyp":
+                return Response(data, media_type="video/mp4", headers=NO_CACHE)
+    raise HTTPException(404, "MOROZ_MINI_APP_MEDIA_NOT_FOUND")
+
+
 @router_public.post("")
-async def list_orders(request: Request, body: Launch):
+async def mini_app_orders(request: Request, body: Launch):
     channel, key = platform_config(body.platform)
     try:
         user = launch_user(body.init_data, key)
@@ -70,7 +130,9 @@ async def list_orders(request: Request, body: Launch):
     async with env.apps.db.get_transaction() as db:
         rows = await db.execute("""
             SELECT o.sale_id, o.intake_key, o.state, o.migration_hold, o.receipt_id,
-                   o.bundle_id, COALESCE(b.name, story.name, 'Новый заказ') AS story
+                   o.bundle_id, o.result_id, o.qr_attachment_id, o.qr_state, o.qr_amount,
+                   sale.amount_total, sale.amount_paid, story.code AS story_code,
+                   COALESCE(b.name, story.name, 'Новый заказ') AS story
             FROM moroz_channel AS ch
             JOIN chat_connector AS connector ON connector.id=ch.connector_id
             JOIN chat_external_account AS account ON account.connector_id=connector.id
@@ -99,17 +161,23 @@ async def list_orders(request: Request, body: Launch):
                   WHERE other.connector_id=connector.id AND other.active AND other.id<>account.id
                     AND other_person.partner_id=person.partner_id
               )
+              AND (%s::text IS NULL OR CASE WHEN left(o.intake_key, 12) = 'legacy:core:'
+                    THEN substring(o.intake_key FROM 13) ELSE o.sale_id::text END = %s)
             ORDER BY o.update_datetime DESC NULLS LAST, o.id DESC
             LIMIT 50
-        """, (channel, kind, user, kind))
-    orders = []
-    for row in rows:
-        intake_key = row["intake_key"]
-        order_id = intake_key.removeprefix("legacy:core:") if intake_key.startswith("legacy:core:") else str(row["sale_id"])
-        status = STATUS.get(row["state"], "В работе")
-        if row["migration_hold"]:
-            status = "Заказ на сверке"
-        elif row["state"] == "payment" and row["receipt_id"]:
-            status = "Проверяем оплату"
-        orders.append({"id": order_id, "story": row["story"], "status": status, "action": None})
-    return JSONResponse({"orders": orders}, headers={"Cache-Control": "no-store"})
+        """, (channel, kind, user, kind, body.id if body.action != "list" else None, body.id))
+    if body.action == "list":
+        return JSONResponse({"orders": [order_summary(row) for row in rows]}, headers=NO_CACHE)
+    if len(rows) != 1:
+        raise HTTPException(404, "MOROZ_MINI_APP_ORDER_NOT_FOUND")
+    row = rows[0]
+    paid, ready, qr = available_media(row)
+    if body.action == "media":
+        return await order_media(env.models, row, body.kind, ready, qr)
+    state = "photo" if row["state"] == "materials" else row["state"]
+    summary = order_summary(row)
+    return JSONResponse({"order": {
+        **summary, "stage": state, "story_id": row["story_code"], "price": float(row["amount_total"] or 0),
+        "bundle_id": summary["id"] if row["bundle_id"] else None,
+        "paid": paid, "proof": bool(row["receipt_id"]), "qr": qr, "ready": ready, "hold": row["migration_hold"],
+    }}, headers=NO_CACHE)
