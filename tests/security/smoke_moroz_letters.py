@@ -73,3 +73,31 @@ if __name__ == "__main__":
     stored, = stand.search("attachments", ["public"], id=video["id"])
     assert not stored["public"]
     print("Approved family: text, photo and video note delivered once through synthetic Telegram connectors.")
+
+
+    revoked = stand.post(f"{base}/{staged['id']}/revoke", {})
+    assert revoked["state"] == "revoked"
+    expect_error(409, lambda: stand.post(approval, {"approval_reference": data["approval_reference"]}))
+    stand.post(child_webhook, telegram(5, int(child["external_key"]), child_stamp, "После отзыва"))
+    assert len(stand.search("moroz_letter_delivery", ["id"], family_id=staged["id"])) == 4
+
+    invited, invite_webhook, invite_stamp, invite_chat = route(stand)
+    invite = stand.post("/moroz-letters/invites", {"child": invited, "parent": parent})
+    tag = invite["start_parameter"]
+    token = tag.removeprefix("child_")
+    parent_count = len(stand.call(f"/chats/{parent_chat}/messages")["data"])
+    wrong_user = int(invited["external_key"]) + 200000000
+    assert stand.post(invite_webhook, telegram(2, wrong_user, invite_stamp, f"/family {token}"))["ok"]
+    assert stand.post(invite_webhook, telegram(2, int(invited["external_key"]), invite_stamp, f"/start {tag}"))["ok"]
+    assert any("После подтверждения" in line["body"] for line in stand.call(f"/chats/{invite_chat}/messages")["data"])
+    assert stand.post(invite_webhook, telegram(3, int(invited["external_key"]), invite_stamp, "До согласия"))["ok"]
+    assert len(stand.call(f"/chats/{parent_chat}/messages")["data"]) == parent_count
+    assert stand.post(invite_webhook, telegram(4, int(invited["external_key"]), invite_stamp, f"/family {token}"))["ok"]
+    assert any("Привязка подтверждена" in line["body"] for line in stand.call(f"/chats/{invite_chat}/messages")["data"])
+    assert stand.post(invite_webhook, telegram(5, int(invited["external_key"]), invite_stamp, "После согласия"))["ok"]
+    assert len(stand.call(f"/chats/{parent_chat}/messages")["data"]) == parent_count + 1
+    assert stand.post(invite_webhook, telegram(6, int(invited["external_key"]), invite_stamp, f"/family {token}"))["ok"]
+    history = stand.call(f"/chats/{invite_chat}/messages")["data"]
+    assert sum("Привязка подтверждена" in line["body"] for line in history) == 1
+    assert any("Приглашение недоступно" in line["body"] for line in history)
+    print("Single-use invitation confirmed by the intended child only; revoked family stopped relaying letters.")

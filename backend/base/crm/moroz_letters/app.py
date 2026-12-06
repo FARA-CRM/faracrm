@@ -17,5 +17,7 @@ class MorozLettersApp(App):
 
     async def after_chat_incoming(self, context):
         from .delivery import route_letter
+        from .routers.invites import handle_invitation
 
-        await route_letter(context)
+        if not await handle_invitation(context):
+            await route_letter(context)

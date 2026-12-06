@@ -1,8 +1,10 @@
 """Verified FARA chat pairs kept for the child mail migration."""
 
+from datetime import datetime
+
 from backend.base.crm.users.audit_mixin import AuditMixin
 from backend.base.system.core.enviroment import env
-from backend.base.system.dotorm.dotorm.fields import Char, Integer, Many2one, Selection
+from backend.base.system.dotorm.dotorm.fields import Char, Datetime, Integer, Many2one, Selection
 from backend.base.system.dotorm.dotorm.model import DotModel
 
 
@@ -18,7 +20,7 @@ class MorozFamilyLink(AuditMixin, DotModel):
     parent_external_key: str = Char(max_length=16, required=True)
     approval_reference: str = Char(max_length=128, required=True, private=True, copy=False)
     state: str = Selection(
-        options=[("staged", "На сверке"), ("approved", "Подтверждена")],
+        options=[("staged", "На сверке"), ("approved", "Подтверждена"), ("revoked", "Отозвана")],
         required=True, default="staged",
     )
 
@@ -36,3 +38,17 @@ class MorozLetterDelivery(AuditMixin, DotModel):
         options=[("sending", "Отправляется"), ("sent", "Отправлено"), ("uncertain", "Требует проверки")],
         required=True, default="sending",
     )
+
+
+class MorozFamilyInvite(AuditMixin, DotModel):
+    __table__ = "moroz_family_invite"
+
+    id: int = Integer(primary_key=True)
+    child_connector_id: "ChatConnector" = Many2one(lambda: env.models.chat_connector, required=True, ondelete="cascade")
+    parent_connector_id: "ChatConnector" = Many2one(lambda: env.models.chat_connector, required=True, ondelete="cascade")
+    child_external_key: str = Char(max_length=16, required=True)
+    parent_external_key: str = Char(max_length=16, required=True)
+    parent_chat_id: "Chat" = Many2one(lambda: env.models.chat, required=True, ondelete="cascade")
+    digest: str = Char(max_length=64, required=True, unique=True, private=True, copy=False)
+    expires_at: datetime = Datetime(required=True)
+    consumed_at: datetime | None = Datetime()

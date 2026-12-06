@@ -47,17 +47,21 @@ async def verified_chat(db, spec, *, active_only=False):
 async def stage_family(request: Request, body: Family):
     request.state.session.check_system_admin()
     env = request.app.state.env
+    return await link_family(env, body)
+
+
+async def link_family(env, body, *, state="staged"):
     if body.child.connector_id == body.parent.connector_id or body.child.external_key == body.parent.external_key:
         raise HTTPException(409, "MOROZ_FAMILY_CHAT_CONFLICT")
 
     async with env.apps.db.get_transaction() as db:
-        child = await verified_chat(db, body.child)
-        parent = await verified_chat(db, body.parent)
+        child = await verified_chat(db, body.child, active_only=state == "approved")
+        parent = await verified_chat(db, body.parent, active_only=state == "approved")
         if child["chat_id"] == parent["chat_id"] or child["partner_id"] == parent["partner_id"]:
             raise HTTPException(409, "MOROZ_FAMILY_CHAT_CONFLICT")
         for chat_id in sorted((child["chat_id"], parent["chat_id"])):
             await db.execute("SELECT pg_advisory_xact_lock(%s, %s)", (84154, chat_id))
-        if child != await verified_chat(db, body.child) or parent != await verified_chat(db, body.parent):
+        if child != await verified_chat(db, body.child, active_only=state == "approved") or parent != await verified_chat(db, body.parent, active_only=state == "approved"):
             raise HTTPException(409, "MOROZ_FAMILY_CHAT_CHANGED")
 
         families = env.models.moroz_family_link.sudo()
@@ -85,9 +89,9 @@ async def stage_family(request: Request, body: Family):
             child_chat_id=child["chat_id"], parent_chat_id=parent["chat_id"],
             child_connector_id=body.child.connector_id, parent_connector_id=body.parent.connector_id,
             child_external_key=body.child.external_key, parent_external_key=body.parent.external_key,
-            approval_reference=body.approval_reference, state="staged",
+            approval_reference=body.approval_reference, state=state,
         ))
-        return {"id": family_id, "state": "staged"}
+        return {"id": family_id, "state": state}
 
 
 class ApproveFamily(BaseModel, extra="forbid"):
@@ -106,10 +110,16 @@ async def approve_family(request: Request, family_id: PositiveInt, body: Approve
         ])
         if not family:
             raise HTTPException(404, "MOROZ_FAMILY_LINK_NOT_FOUND")
-        if family.approval_reference != body.approval_reference:
+        if family.approval_reference != body.approval_reference or family.state == "revoked":
             raise HTTPException(409, "MOROZ_FAMILY_LINK_CONFLICT")
         for chat_id in sorted((family.child_chat_id.id, family.parent_chat_id.id)):
             await db.execute("SELECT pg_advisory_xact_lock(%s, %s)", (84154, chat_id))
+        family = await families.search_one(filter=[("id", "=", family_id)], fields=[
+            "id", "state", "child_chat_id", "parent_chat_id", "child_connector_id", "parent_connector_id",
+            "child_external_key", "parent_external_key",
+        ])
+        if family.state == "revoked":
+            raise HTTPException(409, "MOROZ_FAMILY_LINK_CONFLICT")
         for side in ("child", "parent"):
             spec = PrivateTelegramChat(connector_id=getattr(family, f"{side}_connector_id").id,
                                        external_key=getattr(family, f"{side}_external_key"))
@@ -118,3 +128,19 @@ async def approve_family(request: Request, family_id: PositiveInt, body: Approve
                 raise HTTPException(409, "MOROZ_FAMILY_CHAT_CHANGED")
         await family.sudo().update(env.models.moroz_family_link(state="approved"), fields=["state"])
     return {"id": family_id, "state": "approved"}
+
+
+@router_private.post("/families/{family_id}/revoke")
+async def revoke_family(request: Request, family_id: PositiveInt):
+    request.state.session.check_system_admin()
+    env = request.app.state.env
+    async with env.apps.db.get_transaction() as db:
+        family = await env.models.moroz_family_link.sudo().search_one(
+            filter=[("id", "=", family_id)], fields=["id", "child_chat_id", "parent_chat_id"],
+        )
+        if not family:
+            raise HTTPException(404, "MOROZ_FAMILY_LINK_NOT_FOUND")
+        for chat_id in sorted((family.child_chat_id.id, family.parent_chat_id.id)):
+            await db.execute("SELECT pg_advisory_xact_lock(%s, %s)", (84154, chat_id))
+        await family.sudo().update(env.models.moroz_family_link(state="revoked"), fields=["state"])
+    return {"id": family_id, "state": "revoked"}

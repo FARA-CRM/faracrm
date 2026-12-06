@@ -84,6 +84,11 @@ async def route_letter(ctx):
             return
         for chat_id in sorted((family.child_chat_id.id, family.parent_chat_id.id)):
             await db.execute("SELECT pg_advisory_xact_lock(%s, %s)", (84154, chat_id))
+        family = await models.moroz_family_link.sudo().search_one(
+            filter=[("id", "=", family.id), ("state", "=", "approved")], fields=FAMILY_FIELDS,
+        )
+        if not family:
+            return
         if await deliveries.search_one(filter=[("source_message_id", "=", ctx.message.id)], fields=["id"]):
             return
         source_side, target_side = ("child", "parent") if direction == "to_parent" else ("parent", "child")
