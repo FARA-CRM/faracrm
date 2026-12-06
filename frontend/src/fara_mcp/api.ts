@@ -6,7 +6,7 @@ export interface McpToken {
   label: string;
   user_id: number;
   tools: string[];
-  expires_at: string;
+  expires_at: string | null;
   revoked_at: string | null;
   last_used_at: string | null;
 }
@@ -15,7 +15,7 @@ export interface IssueTokenInput {
   label: string;
   user_id: number;
   tools: string[];
-  ttl_days: number;
+  ttl_days: number | null;
 }
 
 const mcpApi = crudApi.injectEndpoints({

@@ -45,13 +45,13 @@ function Tokens({ adminToken }: { adminToken: string }) {
     ownerOptions.push(selectedOwner);
   }
   const form = useForm({
-    initialValues: { label: '', userId: '', tools: [] as string[], ttl: 30 as number | string },
+    initialValues: { label: '', userId: '', tools: [] as string[], ttl: '' as number | string },
     validate: {
       label: value => (value.trim() ? null : t('required')),
       userId: value => (value ? null : t('required')),
       tools: value => (value.length ? null : t('required')),
-      ttl: value => (typeof value === 'number' && Number.isInteger(value) &&
-        value >= 1 && value <= 365 ? null : t('ttlError')),
+      ttl: value => (value === '' || (typeof value === 'number' && Number.isInteger(value) &&
+        value >= 1 && value <= 365) ? null : t('ttlError')),
     },
   });
   const formatDate = (value: string | null) =>
@@ -72,7 +72,7 @@ function Tokens({ adminToken }: { adminToken: string }) {
         label: values.label.trim(),
         user_id: Number(values.userId),
         tools: values.tools,
-        ttl_days: Number(values.ttl),
+        ttl_days: values.ttl === '' ? null : Number(values.ttl),
       });
       setSecret(result.token);
       setDialog('secret');
@@ -108,6 +108,7 @@ function Tokens({ adminToken }: { adminToken: string }) {
           disabled={!tools.data?.length || !tokens.isSuccess}
           onClick={() => {
             form.reset();
+            form.setFieldValue('tools', (tools.data ?? []).map(tool => tool.name));
             setSearch('');
             setSelectedOwner(undefined);
             setIssueError(false);
@@ -135,7 +136,7 @@ function Tokens({ adminToken }: { adminToken: string }) {
               </Table.Thead>
               <Table.Tbody>
                 {tokens.data.map(token => {
-                  const active = !token.revoked_at && Date.parse(token.expires_at) > Date.now();
+                  const active = !token.revoked_at && (token.expires_at === null || Date.parse(token.expires_at) > Date.now());
                   return (
                     <Table.Tr key={token.id}>
                       <Table.Td fw={500}>{token.label}</Table.Td>
@@ -146,7 +147,7 @@ function Tokens({ adminToken }: { adminToken: string }) {
                       <Table.Td><Badge color={active ? 'green' : 'gray'}>
                         {t(token.revoked_at ? 'revoked' : active ? 'active' : 'expired')}
                       </Badge></Table.Td>
-                      <Table.Td>{formatDate(token.expires_at)}</Table.Td>
+                      <Table.Td>{token.expires_at === null ? t('noExpiry') : formatDate(token.expires_at)}</Table.Td>
                       <Table.Td>{formatDate(token.last_used_at)}</Table.Td>
                       <Table.Td>{active && (
                         <Button variant="subtle" color="red" size="compact-sm" onClick={() => {
@@ -190,7 +191,8 @@ function Tokens({ adminToken }: { adminToken: string }) {
               }} />
             <MultiSelect label={t('tools')} withAsterisk searchable
               data={(tools.data ?? []).map(tool => tool.name)} {...form.getInputProps('tools')} />
-            <NumberInput label={t('ttl')} withAsterisk min={1} max={365} allowDecimal={false}
+            <NumberInput label={t('ttl')} placeholder={t('noExpiry')} description={t('ttlHint')}
+              min={1} max={365} allowDecimal={false}
               {...form.getInputProps('ttl')} />
             <Group justify="flex-end">
               <Button variant="default" onClick={closeDialog} disabled={issuing}>{t('cancel')}</Button>
