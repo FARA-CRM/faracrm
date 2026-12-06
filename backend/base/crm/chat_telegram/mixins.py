@@ -6,8 +6,10 @@ from typing import TYPE_CHECKING
 
 from backend.base.system.core.extensions import extend
 from backend.base.crm.chat.models.chat_connector import ChatConnector
-from backend.base.system.dotorm.dotorm.decorators import onchange
-from backend.base.system.dotorm.dotorm.fields import Selection
+from backend.base.system.core.exceptions.environment import FaraException
+from backend.base.system.dotorm.dotorm.decorators import constrains, onchange
+from backend.base.system.dotorm.dotorm.fields import Char, Selection
+from .transport import parse_proxy_url
 
 # поддержка IDE, видны все аттрибуты базового класса
 if TYPE_CHECKING:
@@ -33,6 +35,25 @@ class ChatConnectorTelegramMixin(_Base):
 
     # Расширяем Selection поле type
     type: str = Selection(selection_add=[("telegram", "Telegram")])
+
+    telegram_proxy_url: str | None = Char(
+        max_length=500,
+        role_read="system_admin",
+        description="HTTP or SOCKS5 proxy URL for this Telegram bot",
+    )
+
+    @constrains("telegram_proxy_url")
+    async def _constrains_telegram_proxy_url(self, records):
+        for record in records:
+            try:
+                parse_proxy_url(record.telegram_proxy_url)
+            except ValueError:
+                raise FaraException(
+                    {
+                        "content": "INVALID_TELEGRAM_PROXY_URL",
+                        "status_code": 400,
+                    }
+                ) from None
 
     @onchange("type")
     async def onchange_type_telegram(self) -> dict:

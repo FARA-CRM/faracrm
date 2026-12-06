@@ -323,6 +323,11 @@
       "noAuthRequired": "ВКонтакте использует ключ доступа сообщества для авторизации. Настройте его во вкладке \"Подключение\"."
     },
     "telegram": {
+      "proxyUrl": "Прокси Telegram",
+      "proxyHint": "HTTP, HTTPS или SOCKS5. Оставьте поле пустым, чтобы использовать сетевые настройки сервера. Для отдельного Bot API укажите его адрес в поле URL API.",
+      "testConnection": "Проверить API",
+      "connectionOk": "Telegram API отвечает",
+      "connectionFailed": "Не удалось подключиться к Telegram API",
       "noAuthRequired": "Telegram использует Bot Token для авторизации. Настройте его во вкладке \"Подключение\"."
     },
     "email": {

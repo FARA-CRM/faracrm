@@ -13,6 +13,7 @@ from ...attachments.models.attachments import Attachment
 from backend.base.crm.chat.recordings import encode_recording
 from backend.base.crm.chat.strategies.strategy import ChatStrategyBase
 from .adapter import TelegramMessageAdapter
+from ..transport import parse_proxy_url
 
 if TYPE_CHECKING:
     from backend.project_setup import ChatConnector
@@ -46,10 +47,36 @@ class TelegramStrategy(ChatStrategyBase):
     def message_chat_scope(self, adapter: TelegramMessageAdapter) -> str | None:
         return str(adapter.chat_id) if adapter.chat_id else None
 
+    def _client(self, connector: "ChatConnector") -> httpx.AsyncClient:
+        proxy = parse_proxy_url(getattr(connector, "telegram_proxy_url", None))
+        return httpx.AsyncClient(timeout=self.TIMEOUT, proxy=proxy)
+
+    async def test_connection(self, connector: "ChatConnector") -> dict:
+        try:
+            async with self._client(connector) as client:
+                account = await self._profile_request(
+                    client, connector, "getMe"
+                )
+            if (
+                not isinstance(account, dict)
+                or account.get("is_bot") is not True
+            ):
+                raise ValueError("Unexpected Telegram account")
+        except (httpx.HTTPError, ValueError, ImportError):
+            return {"ok": False, "message": "Telegram API connection failed"}
+        return {
+            "ok": True,
+            "message": "Telegram API connected",
+            "details": {
+                "username": account.get("username"),
+                "id": account.get("id"),
+            },
+        }
+
     def _get_api_url(self, connector: "ChatConnector", method: str) -> str:
         """Формирует URL для API запроса."""
         token = f"bot{connector.access_token}"
-        base_url = connector.connector_url or self.BASE_API_URL
+        base_url = (connector.connector_url or self.BASE_API_URL).rstrip("/")
         return f"{base_url}/{token}/{method}"
 
     async def _profile_request(self, client, connector, method, **kwargs):
@@ -67,7 +94,7 @@ class TelegramStrategy(ChatStrategyBase):
         return result["result"]
 
     async def get_bot_profile(self, connector):
-        async with httpx.AsyncClient(timeout=self.TIMEOUT) as client:
+        async with self._client(connector) as client:
             info = await self._profile_request(client, connector, "getMe")
             if info.get("is_bot") is not True or not isinstance(
                 info.get("id"), int
@@ -125,7 +152,7 @@ class TelegramStrategy(ChatStrategyBase):
             return None
 
     async def update_bot_description(self, connector, description: str):
-        async with httpx.AsyncClient(timeout=self.TIMEOUT) as client:
+        async with self._client(connector) as client:
             await self._profile_request(
                 client,
                 connector,
@@ -134,7 +161,7 @@ class TelegramStrategy(ChatStrategyBase):
             )
 
     async def update_bot_avatar(self, connector, content: bytes):
-        async with httpx.AsyncClient(timeout=self.TIMEOUT) as client:
+        async with self._client(connector) as client:
             await self._profile_request(
                 client,
                 connector,
@@ -150,7 +177,7 @@ class TelegramStrategy(ChatStrategyBase):
     def _get_file_url(self, connector: "ChatConnector", file_path: str) -> str:
         """Формирует URL для скачивания файла."""
         token = f"bot{connector.access_token}"
-        base_url = connector.connector_url or self.BASE_API_URL
+        base_url = (connector.connector_url or self.BASE_API_URL).rstrip("/")
         return f"{base_url}/file/{token}/{file_path}"
 
     async def get_or_generate_token(
@@ -177,7 +204,7 @@ class TelegramStrategy(ChatStrategyBase):
             "drop_pending_updates": False,
         }
 
-        async with httpx.AsyncClient(timeout=self.TIMEOUT) as client:
+        async with self._client(connector) as client:
             response = await client.post(url, data=payload)
             result = response.json()
 
@@ -205,7 +232,7 @@ class TelegramStrategy(ChatStrategyBase):
 
         payload = {"drop_pending_updates": False}
 
-        async with httpx.AsyncClient(timeout=self.TIMEOUT) as client:
+        async with self._client(connector) as client:
             response = await client.post(url, data=payload)
             result = response.json()
 
@@ -230,7 +257,7 @@ class TelegramStrategy(ChatStrategyBase):
         """
         url = self._get_api_url(connector, "getWebhookInfo")
 
-        async with httpx.AsyncClient(timeout=self.TIMEOUT) as client:
+        async with self._client(connector) as client:
             response = await client.get(url)
             result = response.json()
 
@@ -285,7 +312,7 @@ class TelegramStrategy(ChatStrategyBase):
         if reply_markup:
             payload["reply_markup"] = json.dumps(reply_markup)
 
-        async with httpx.AsyncClient(timeout=self.TIMEOUT) as client:
+        async with self._client(connector) as client:
             response = await client.post(url, data=payload)
             result = response.json()
 
@@ -368,7 +395,7 @@ class TelegramStrategy(ChatStrategyBase):
         if reply_markup:
             data["reply_markup"] = json.dumps(reply_markup)
 
-        async with httpx.AsyncClient(timeout=self.TIMEOUT) as client:
+        async with self._client(connector) as client:
             response = await client.post(url, data=data, files=files)
             result = response.json()
 
@@ -440,7 +467,7 @@ class TelegramStrategy(ChatStrategyBase):
 
         params = {"file_id": file_id}
 
-        async with httpx.AsyncClient(timeout=self.TIMEOUT) as client:
+        async with self._client(connector) as client:
             response = await client.get(url, params=params)
             result = response.json()
 
@@ -480,7 +507,7 @@ class TelegramStrategy(ChatStrategyBase):
         # Скачиваем файл
         download_url = self._get_file_url(connector, file_path)
 
-        async with httpx.AsyncClient(timeout=self.TIMEOUT) as client:
+        async with self._client(connector) as client:
             response = await client.get(download_url)
 
             if response.status_code != 200:

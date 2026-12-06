@@ -323,6 +323,11 @@
       "noAuthRequired": "VK uses a community access token for authorization. Configure it in the \"Connection\" tab."
     },
     "telegram": {
+      "proxyUrl": "Telegram proxy",
+      "proxyHint": "HTTP, HTTPS or SOCKS5. Leave blank to use the server network settings. For a separate Bot API server, enter its address in the API URL field.",
+      "testConnection": "Check API",
+      "connectionOk": "Telegram API is responding",
+      "connectionFailed": "Could not connect to Telegram API",
       "noAuthRequired": "Telegram uses Bot Token for authorization. Configure it in the \"Connection\" tab."
     },
     "email": {
