@@ -1,4 +1,5 @@
 {
+  "sectionOrder": {"edit":"Edit","editTitle":"Edit section order","title":"Chat section order","default":"Default","drag":"Drag: {{name}}","hint":"Drag the sections into order. The first section opens by default."},
   "menu": {
     "chats": "Chats",
     "chat_connector": "Connectors",
