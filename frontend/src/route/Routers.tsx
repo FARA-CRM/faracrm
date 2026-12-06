@@ -41,6 +41,8 @@ const ReportDesignerPage = lazy(
   () => import('@/fara_report_docx_design/DesignerPage'),
 );
 
+const McpTokensPage = lazy(() => import('@/fara_mcp/TokensPage'));
+
 // Wrapper для ChatPage с props из Redux
 const ChatPage = () => {
   const session = useSelector((state: RootState) => state.auth.session);
@@ -193,6 +195,7 @@ const FaraRouters = ({ dashboard }: { dashboard?: ReactNode }) => {
               element={<MarketplaceVendorPage />}
             />
             <Route path="profile" element={<ProfilePage />} />
+            <Route path="mcp/tokens" element={<McpTokensPage />} />
             <Route
               path="report_template/:id/design"
               element={<ReportDesignerPage />}
