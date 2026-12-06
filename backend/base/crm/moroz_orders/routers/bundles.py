@@ -57,6 +57,8 @@ async def assemble(request: Request, sale_id: PositiveInt):
         await db.execute("SELECT id FROM sales WHERE id=%s FOR UPDATE", (sale_id,))
         sale = await with_sale(env, sale_id)
         order = await order_for(env, sale_id)
+        if order.migration_hold:
+            raise HTTPException(409, "MOROZ_MIGRATION_HOLD")
         if not order.bundle_id:
             raise HTTPException(422, "MOROZ_ORDER_HAS_NO_SCENES")
         if order.state in ("ready", "delivered") and order.result_id:

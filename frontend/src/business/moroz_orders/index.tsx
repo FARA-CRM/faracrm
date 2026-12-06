@@ -22,7 +22,7 @@ const states = {
 
 type Order = { id: number; sale_id: number; state: keyof typeof states; materials_ready?: boolean; from_messenger?: boolean;
   qr_state?: 'idle' | 'sending' | 'sent' | 'uncertain'; receipt_id?: number; result_id?: number; delivery_state?: string;
-  circle_id?: number; circle_state?: string; is_bundle?: boolean };
+  circle_id?: number; circle_state?: string; is_bundle?: boolean; migration_hold?: boolean };
 type Scene = { id: number; position: number; story: string; active: boolean; materials_ready: boolean; result_id?: number };
 type Variant = {
   id: number; kind: 'frame' | 'voice'; state: string; publication: string;
@@ -142,6 +142,11 @@ function MorozOrderPanel() {
     limit: 50,
   }, { skip: !qrSelectable, refetchOnMountOrArgChange: true });
   if (!order) return null;
+  if (order.migration_hold) return (
+    <Alert color="orange" title={`Видеозаказ №${order.id} на сверке`}>
+      Действия станут доступны после сверки переноса администратором.
+    </Alert>
+  );
   const qrOptions = (files.currentData?.data ?? []).map(file => ({ value: String(file.id), label: String(file.name) }));
   const proofRequired = order.from_messenger && (!order.receipt_id || order.qr_state !== 'sent');
 

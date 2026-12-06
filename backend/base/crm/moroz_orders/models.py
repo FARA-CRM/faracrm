@@ -14,6 +14,10 @@ class MorozOrder(AuditMixin, DotModel):
         lambda: env.models.sale, required=True, unique=True, ondelete="restrict",
     )
     intake_key: str = Char(max_length=100, required=True, unique=True, copy=False)
+    migration_hold: bool = Boolean(default=False, copy=False)
+    migration_fingerprint: str | None = Char(max_length=64, private=True, copy=False)
+    migration_blockers: str | None = Text(private=True)
+    migration_release_ref: str | None = Char(max_length=128, private=True, copy=False)
     state: str = Selection(
         options=[
             ("story", "Выбор сюжета"), ("materials", "Ждём материалы"), ("payment", "Ждём оплату"),

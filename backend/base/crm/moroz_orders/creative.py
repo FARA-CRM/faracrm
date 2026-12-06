@@ -6,7 +6,7 @@ from fastapi import HTTPException
 async def creative_order(env, sale_id):
     order = await env.models.moroz_order.sudo().search_one(
         filter=[("sale_id", "=", sale_id)],
-        fields=["id", "state", "story_id", "sale_id", "chat_id", "channel_id", "external_chat_key", "bundle_id", "active_scene_id"],
+        fields=["id", "state", "story_id", "sale_id", "chat_id", "channel_id", "external_chat_key", "bundle_id", "active_scene_id", "migration_hold"],
     )
     if not order:
         raise HTTPException(404, "MOROZ_ORDER_NOT_FOUND")
@@ -20,7 +20,7 @@ async def choose_variant(ctx, order, kind, value, db):
         return f"Укажите номер варианта: /{kind} НОМЕР."
     await db.execute("SELECT id FROM sales WHERE id=%s FOR UPDATE", (order.sale_id.id,))
     current = await creative_order(ctx.env, order.sale_id.id)
-    if current.state != "production":
+    if current.state != "production" or current.migration_hold:
         return "Работа по заявке уже завершена."
     if current.bundle_id and not current.active_scene_id:
         return "Выбор для всех сцен уже завершён."

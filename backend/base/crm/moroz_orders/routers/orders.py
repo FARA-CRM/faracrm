@@ -19,7 +19,7 @@ router_private = APIRouter(
     dependencies=[Depends(AuthTokenApp.verify_access)],
 )
 FIELDS = ["id", "sale_id", "state", "payment_reference", "result_id", "delivery_reference", "channel_id", "materials_ready",
-          "qr_state", "qr_amount", "receipt_id", "delivery_state", "circle_id", "circle_state", "bundle_id"]
+          "qr_state", "qr_amount", "receipt_id", "delivery_state", "circle_id", "circle_state", "bundle_id", "migration_hold"]
 Reference = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)]
 
 
@@ -78,7 +78,8 @@ def receipt(order):
             "qr_state": order.qr_state or "idle", "delivery_state": order.delivery_state or "idle",
             "receipt_id": order.receipt_id.id if order.receipt_id else None,
             "circle_id": order.circle_id.id if order.circle_id else None,
-            "circle_state": order.circle_state or "idle", "is_bundle": bool(order.bundle_id)}
+            "circle_state": order.circle_state or "idle", "is_bundle": bool(order.bundle_id),
+            "migration_hold": bool(order.migration_hold)}
 
 
 async def with_sale(env, sale_id):
@@ -219,6 +220,8 @@ async def command(request: Request, sale_id: PositiveInt, body: Command):
             )
             if not order:
                 raise HTTPException(404, "MOROZ_ORDER_NOT_FOUND")
+            if order.migration_hold:
+                raise HTTPException(409, "MOROZ_MIGRATION_HOLD")
             expected, target = TRANSITIONS[body.type]
             if order.state == target:
                 if isinstance(body, MarkPayment) and (

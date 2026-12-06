@@ -43,15 +43,17 @@ async def send_qr(env, user, sale_id, attachment_id):
         order = await orders.sudo().search_one(
             filter=[("sale_id", "=", sale_id)],
             fields=["id", "state", "channel_id", "chat_id", "external_chat_key", "materials_ready",
-                    "qr_state", "qr_attachment_id", "qr_amount"],
+                    "qr_state", "qr_attachment_id", "qr_amount", "migration_hold"],
         )
         if not sale or not order or not order.channel_id or not order.chat_id or not order.external_chat_key:
             raise HTTPException(404, "MOROZ_PAYMENT_CHAT_NOT_FOUND")
         if not user.is_admin:
             member = await ChatMember.check_membership(order.chat_id.id, user.id)
             ChatMember.check_permissions(member, ChatPermissions(can_write=True))
+        if order.migration_hold:
+            raise HTTPException(409, "MOROZ_MIGRATION_HOLD")
         if order.qr_state == "sent":
-            if order.qr_attachment_id.id != attachment_id or order.qr_amount != sale.amount_total:
+            if not order.qr_attachment_id or order.qr_attachment_id.id != attachment_id or order.qr_amount != sale.amount_total:
                 raise HTTPException(409, "MOROZ_QR_ALREADY_SENT")
             return
         if order.qr_state in ("sending", "uncertain"):

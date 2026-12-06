@@ -30,7 +30,7 @@ class OrderGeneration(CreatorRequest):
 
 async def order_for(env, sale_id):
     order = await env.models.moroz_order.sudo().search_one(
-        filter=[("sale_id", "=", sale_id)], fields=["id", "state", "result_id", "bundle_id", "active_scene_id"],
+        filter=[("sale_id", "=", sale_id)], fields=["id", "state", "result_id", "bundle_id", "active_scene_id", "migration_hold"],
     )
     if not order:
         raise HTTPException(404, "MOROZ_ORDER_NOT_FOUND")
@@ -62,6 +62,8 @@ async def submit(request: Request, sale_id: PositiveInt, body: OrderGeneration):
     env = request.app.state.env
     await with_sale(env, sale_id)
     order = await order_for(env, sale_id)
+    if order.migration_hold:
+        raise HTTPException(409, "MOROZ_MIGRATION_HOLD")
     scene = await scene_for(env, order, body.scene_id)
     reference_audio = None
     if body.generation_type == "video":
@@ -101,7 +103,7 @@ async def submit(request: Request, sale_id: PositiveInt, body: OrderGeneration):
         await db.execute("SELECT id FROM sales WHERE id=%s FOR UPDATE", (sale_id,))
         sale = await with_sale(env, sale_id)
         current = await order_for(env, sale_id)
-        if current.id != order.id or current.state != "production" or not sale.amount_total or sale.amount_paid != sale.amount_total:
+        if current.id != order.id or current.migration_hold or current.state != "production" or not sale.amount_total or sale.amount_paid != sale.amount_total:
             raise HTTPException(409, "MOROZ_PRODUCTION_NOT_READY")
 
         if scene:
@@ -129,6 +131,8 @@ async def accept(request: Request, sale_id: PositiveInt, generation_id: Positive
         await db.execute("SELECT id FROM sales WHERE id=%s FOR UPDATE", (sale_id,))
         sale = await with_sale(env, sale_id)
         order = await order_for(env, sale_id)
+        if order.migration_hold:
+            raise HTTPException(409, "MOROZ_MIGRATION_HOLD")
         generation = await models.video_generation.sudo().search_one(filter=[
             ("id", "=", generation_id), ("moroz_order_id", "=", order.id),
             ("generation_type", "=", "video"), ("status", "=", "done"),

@@ -1,0 +1,290 @@
+"""Stage Core snapshots against pre-matched FARA sales, with no external sends."""
+
+import json
+from decimal import Decimal
+from hashlib import sha256
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field, PositiveInt, StringConstraints
+
+from backend.base.crm.auth_token.app import AuthTokenApp
+from .orders import with_sale
+
+router_private = APIRouter(
+    prefix="/moroz-orders/migration", tags=["Moroz migration"],
+    dependencies=[Depends(AuthTokenApp.verify_access)],
+)
+Money = Annotated[Decimal, Field(ge=0, max_digits=16, decimal_places=2)]
+ExternalKey = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
+CoreId = Annotated[str, StringConstraints(pattern=r"^[A-F0-9]{10}$")]
+OrderState = Literal["story", "materials", "payment", "paid", "production", "ready", "delivered"]
+Delivery = Literal["idle", "sent", "uncertain"]
+Blocker = Literal["provider_inflight", "legacy_creative_pending", "delivery_unconfirmed", "payment_unreconciled"]
+PHOTO_TYPES = ("image/png", "image/jpeg")
+RECEIPT_TYPES = (*PHOTO_TYPES, "application/pdf")
+
+
+class Part(BaseModel, extra="forbid"):
+    story_id: PositiveInt
+    material_ids: list[PositiveInt] = Field(default_factory=list, max_length=5)
+    materials_ready: bool = False
+    result_id: PositiveInt | None = None
+
+
+class MigrationOrder(BaseModel, extra="forbid"):
+    source_id: CoreId
+    sale_id: PositiveInt
+    channel_id: PositiveInt
+    external_chat_key: ExternalKey
+    state: OrderState
+    total: Money
+    paid: Money = Decimal(0)
+    qr_sent: bool = False
+    receipt_expected: bool = False
+    receipt_id: PositiveInt | None = None
+    final_id: PositiveInt | None = None
+    circle_id: PositiveInt | None = None
+    delivery: Delivery = "idle"
+    circle_delivery: Delivery = "idle"
+    bundle_id: PositiveInt | None = None
+    parts: list[Part] = Field(default_factory=list, max_length=2)
+    blockers: list[Blocker] = Field(default_factory=list, max_length=4)
+
+
+class RequestRelease(BaseModel, extra="forbid"):
+    cutover_reference: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)]
+
+
+def reject(code):
+    raise HTTPException(409, code)
+
+
+async def verify_route(request, body):
+    env = request.app.state.env
+    models = env.models
+    sale = await with_sale(env, body.sale_id)
+    if not sale.lead_id:
+        reject("MOROZ_MIGRATION_SALE_HAS_NO_LEAD")
+    channel = await models.moroz_channel.sudo().search_one(
+        filter=[("id", "=", body.channel_id)], fields=["id", "connector_id"],
+    )
+    if not channel:
+        reject("MOROZ_MIGRATION_CHANNEL_UNKNOWN")
+    connector = await models.chat_connector.sudo().search_one(
+        filter=[("id", "=", channel.connector_id.id)], fields=["id", "type"],
+    )
+    if not connector or connector.type not in ("telegram", "max_bot"):
+        reject("MOROZ_MIGRATION_CONNECTOR_UNKNOWN")
+    lead = await models.lead.search_one(
+        filter=[("id", "=", sale.lead_id.id), ("active", "=", True),
+                ("partner_id", "=", sale.partner_id.id), ("connector_id", "=", connector.id)],
+        fields=["id"],
+    )
+    link = await models.chat_external_chat.sudo().search(
+        filter=[("connector_id", "=", connector.id), ("external_id", "=", body.external_chat_key)],
+        fields=["chat_id"], limit=2,
+    )
+    if not lead or len(link) != 1:
+        reject("MOROZ_MIGRATION_CHAT_NOT_MATCHED")
+    chat_id = link[0].chat_id.id
+    outgoing = await models.chat_external_chat.sudo().search(
+        filter=[("connector_id", "=", connector.id), ("chat_id", "=", chat_id)], fields=["id"], limit=2,
+    )
+    members = await models.chat_member.sudo().search(
+        filter=[("chat_id", "=", chat_id), ("partner_id", "!=", None), ("is_active", "=", True)],
+        fields=["partner_id"], limit=2,
+    )
+    if len(outgoing) != 1 or len(members) != 1 or members[0].partner_id.id != sale.partner_id.id:
+        reject("MOROZ_MIGRATION_CUSTOMER_MISMATCH")
+    return sale, chat_id
+
+
+async def private_attachment(models, sale_id, file_id, types):
+    if file_id is None:
+        return
+    found = await models.attachment.search_one(filter=[
+        ("id", "=", file_id), ("res_model", "=", "sales"), ("res_id", "=", sale_id),
+        ("public", "=", False), ("folder", "=", False), ("mimetype", "in", list(types)),
+    ], fields=["id", "size"])
+    if not found or not found.size:
+        reject("MOROZ_MIGRATION_FILE_NOT_MATCHED")
+
+
+async def verify_snapshot(models, body, sale):
+    if sale.amount_total != body.total or sale.amount_paid not in (0, body.paid):
+        reject("MOROZ_MIGRATION_AMOUNT_MISMATCH")
+    paid_states = {"paid", "production", "ready", "delivered"}
+    if body.state in paid_states:
+        if body.total <= 0 or body.paid != body.total:
+            reject("MOROZ_MIGRATION_PAYMENT_MISMATCH")
+    elif body.paid:
+        reject("MOROZ_MIGRATION_PAYMENT_MISMATCH")
+    if body.state == "story" and (body.total or body.parts or body.bundle_id):
+        reject("MOROZ_MIGRATION_UNSELECTED_STORY")
+    if body.delivery == "sent" and body.state != "delivered":
+        reject("MOROZ_MIGRATION_DELIVERY_MISMATCH")
+    if body.state == "delivered" and body.delivery != "sent":
+        reject("MOROZ_MIGRATION_DELIVERY_MISMATCH")
+    if body.circle_delivery == "sent" and body.delivery != "sent":
+        reject("MOROZ_MIGRATION_DELIVERY_MISMATCH")
+    if len(body.parts) != (2 if body.bundle_id else 0 if body.state == "story" else 1):
+        reject("MOROZ_MIGRATION_SCENE_MISMATCH")
+    if body.bundle_id:
+        package = await models.moroz_bundle.sudo().search_one(
+            filter=[("id", "=", body.bundle_id)], fields=["first_story_id", "second_story_id"],
+        )
+        if not package or [part.story_id for part in body.parts] != [package.first_story_id.id, package.second_story_id.id]:
+            reject("MOROZ_MIGRATION_SCENE_MISMATCH")
+
+    product_ids = []
+    assets = [(body.receipt_id, RECEIPT_TYPES), (body.final_id, ("video/mp4",)), (body.circle_id, ("video/mp4",))]
+    blockers = set(body.blockers)
+    if body.state in ("ready", "delivered") and not body.final_id:
+        blockers.add("final_missing")
+    if body.receipt_expected and not body.receipt_id:
+        blockers.add("receipt_missing")
+    if "uncertain" in (body.delivery, body.circle_delivery):
+        blockers.add("delivery_unconfirmed")
+    for position, part in enumerate(body.parts, 1):
+        story = await models.moroz_story.sudo().search_one(
+            filter=[("id", "=", part.story_id)], fields=["product_id"],
+        )
+        if not story:
+            reject("MOROZ_MIGRATION_STORY_UNKNOWN")
+        product_ids.append(story.product_id.id)
+        assets.extend((material, PHOTO_TYPES) for material in part.material_ids)
+        if part.materials_ready and not part.material_ids:
+            blockers.add(f"scene_{position}_materials_missing")
+        if body.bundle_id:
+            assets.append((part.result_id, ("video/mp4",)))
+            if body.state in ("ready", "delivered") and not part.result_id:
+                blockers.add(f"scene_{position}_result_missing")
+        elif part.result_id:
+            reject("MOROZ_MIGRATION_USE_FINAL_FILE")
+    lines = await models.sale_line.search(
+        filter=[("sale_id", "=", sale.id)], fields=["product_id", "product_uom_qty"], limit=3,
+    )
+    if any(line.product_uom_qty != 1 for line in lines) or sorted(product_ids) != sorted(
+        line.product_id.id for line in lines
+    ):
+        reject("MOROZ_MIGRATION_LINES_MISMATCH")
+    ids = [file for file, _ in assets if file]
+    if len(set(ids)) != len(ids):
+        reject("MOROZ_MIGRATION_DUPLICATE_ATTACHMENT")
+    for file, types in assets:
+        await private_attachment(models, sale.id, file, types)
+    return sorted(blockers)
+
+
+def response(body, blockers, *, order=None):
+    return {"source_id": body.source_id, "sale_id": body.sale_id, "state": order.state if order else body.state,
+            "order_id": order.id if order else None, "hold": bool(order.migration_hold) if order else True,
+            "blockers": blockers}
+
+
+async def migrate(request, body, apply):
+    request.state.session.check_system_admin()
+    env = request.app.state.env
+    models = env.models
+    key = f"legacy:core:{body.source_id}"
+    digest = sha256(body.model_dump_json().encode()).hexdigest()
+    _, scoped_chat = await verify_route(request, body)
+    async with env.apps.db.get_transaction() as db:
+        if apply:
+            await db.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (key,))
+            await db.execute("SELECT pg_advisory_xact_lock(%s, %s)", (84152, scoped_chat))
+            await db.execute("SELECT id FROM sales WHERE id=%s FOR UPDATE", (body.sale_id,))
+        sale, chat_id = await verify_route(request, body)
+        if scoped_chat != chat_id:
+            reject("MOROZ_MIGRATION_CHAT_CHANGED")
+        orders = models.moroz_order
+        existing = await orders.sudo().search_one(
+            filter=[("sale_id", "=", sale.id)], fields=["id", "intake_key", "state", "migration_fingerprint",
+                                                     "migration_blockers", "migration_hold"],
+        )
+        if existing:
+            if existing.intake_key != key or existing.migration_fingerprint != digest:
+                reject("MOROZ_MIGRATION_EXISTING_ORDER_CONFLICT")
+            return response(body, json.loads(existing.migration_blockers or "[]"), order=existing)
+        duplicate = await orders.sudo().search_one(filter=[("intake_key", "=", key)], fields=["id"])
+        if duplicate:
+            reject("MOROZ_MIGRATION_EXISTING_ORDER_CONFLICT")
+        if body.state != "delivered":
+            other = await orders.sudo().search_one(filter=[
+                ("channel_id", "=", body.channel_id), ("chat_id", "=", chat_id),
+                ("state", "!=", "delivered"),
+            ], fields=["id"])
+            if other:
+                reject("MOROZ_MIGRATION_CHAT_HAS_OPEN_ORDER")
+        blockers = await verify_snapshot(models, body, sale)
+        if not apply:
+            return response(body, blockers)
+        if sale.amount_paid != body.paid:
+            await sale.update(models.sale(amount_paid=body.paid), fields=["amount_paid"])
+        order_id = await orders.sudo().create(payload=orders(
+            sale_id=sale.id, intake_key=key, state=body.state, channel_id=body.channel_id, chat_id=chat_id,
+            external_chat_key=body.external_chat_key, bundle_id=body.bundle_id,
+            story_id=body.parts[0].story_id if body.parts and not body.bundle_id else None,
+            materials_ready=bool(body.parts and body.parts[0].materials_ready),
+            qr_state="sent" if body.qr_sent else "idle", qr_amount=body.total if body.qr_sent else None,
+            receipt_id=body.receipt_id, payment_reference=f"legacy-core:{body.source_id}" if body.paid else None,
+            result_id=body.final_id, delivery_state=body.delivery, circle_id=body.circle_id,
+            circle_state=body.circle_delivery, migration_hold=True, migration_fingerprint=digest,
+            migration_blockers=json.dumps(blockers), create_user_id=request.state.session.user_id.id,
+        ))
+        pending_scene = None
+        for position, part in enumerate(body.parts, 1):
+            scene_id = None
+            if body.bundle_id:
+                scene_id = await models.moroz_scene.sudo().create(payload=models.moroz_scene(
+                    order_id=order_id, story_id=part.story_id, position=position,
+                    materials_ready=part.materials_ready, result_id=part.result_id,
+                ))
+                if pending_scene is None and not part.result_id:
+                    pending_scene = scene_id
+            for file_id in part.material_ids:
+                await models.moroz_material.sudo().create(payload=models.moroz_material(
+                    order_id=order_id, scene_id=scene_id, source_id=file_id, attachment_id=file_id,
+                ))
+        if pending_scene:
+            await orders(id=order_id).sudo().update(orders(active_scene_id=pending_scene), fields=["active_scene_id"])
+        record = await orders.sudo().search_one(
+            filter=[("id", "=", order_id)], fields=["id", "state", "migration_hold"],
+        )
+        return response(body, blockers, order=record)
+
+
+@router_private.post("/preview")
+async def preview(request: Request, body: MigrationOrder):
+    return await migrate(request, body, False)
+
+
+@router_private.post("/stage")
+async def stage(request: Request, body: MigrationOrder):
+    return await migrate(request, body, True)
+
+
+@router_private.post("/by-sale/{sale_id}/release")
+async def release(request: Request, sale_id: PositiveInt, body: RequestRelease):
+    request.state.session.check_system_admin()
+    env = request.app.state.env
+    async with env.apps.db.get_transaction() as db:
+        await db.execute("SELECT id FROM sales WHERE id=%s FOR UPDATE", (sale_id,))
+        sale = await with_sale(env, sale_id)
+        orders = env.models.moroz_order
+        order = await orders.sudo().search_one(filter=[("sale_id", "=", sale.id)], fields=[
+            "id", "state", "migration_hold", "migration_fingerprint", "migration_blockers", "migration_release_ref",
+        ])
+        if not order or not order.migration_fingerprint:
+            raise HTTPException(404, "MOROZ_MIGRATION_ORDER_NOT_FOUND")
+        if json.loads(order.migration_blockers or "[]"):
+            reject("MOROZ_MIGRATION_RECONCILIATION_REQUIRED")
+        if not order.migration_hold and order.migration_release_ref != body.cutover_reference:
+            reject("MOROZ_MIGRATION_RELEASE_CONFLICT")
+        if order.migration_hold:
+            await order.sudo().update(orders(
+                migration_hold=False, migration_release_ref=body.cutover_reference,
+                update_user_id=request.state.session.user_id.id,
+            ), fields=["migration_hold", "migration_release_ref", "update_user_id"])
+        return {"order_id": order.id, "sale_id": sale.id, "hold": False}

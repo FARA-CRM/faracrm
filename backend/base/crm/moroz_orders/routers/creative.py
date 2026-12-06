@@ -50,7 +50,7 @@ async def paid_order(env, sale_id, db):
     await db.execute("SELECT id FROM sales WHERE id=%s FOR UPDATE", (sale_id,))
     sale = await with_sale(env, sale_id)
     order = await creative_order(env, sale_id)
-    if order.state != "production" or not sale.amount_total or sale.amount_paid != sale.amount_total:
+    if order.migration_hold or order.state != "production" or not sale.amount_total or sale.amount_paid != sale.amount_total:
         raise HTTPException(409, "MOROZ_PRODUCTION_NOT_READY")
     return sale, order
 

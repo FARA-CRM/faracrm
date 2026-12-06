@@ -12,7 +12,7 @@ from .payment import payment_instructions
 CODE = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
 ACTIVE = ("story", "materials", "payment", "paid", "production", "ready")
 ORDER_FIELDS = ["id", "sale_id", "state", "story_id", "materials_ready",
-                "qr_state", "qr_amount", "receipt_id", "receipt_pending", "external_chat_key", "bundle_id", "active_scene_id"]
+                "qr_state", "qr_amount", "receipt_id", "receipt_pending", "external_chat_key", "bundle_id", "active_scene_id", "migration_hold"]
 STORY_FIELDS = ["id", "code", "name", "description", "product_id"]
 
 
@@ -55,6 +55,8 @@ async def order_request(ctx, channel, text, db):
         filter=[("channel_id", "=", channel.id), ("chat_id", "=", ctx.chat_id), ("state", "in", list(ACTIVE))],
         fields=ORDER_FIELDS,
     )
+    if order and order.migration_hold:
+        return "Заявка на проверке переноса. Продолжить поможет оператор."
     if text == "/video":
         if not order:
             lead = await models.lead.sudo().search_one(

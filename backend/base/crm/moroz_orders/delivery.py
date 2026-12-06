@@ -27,13 +27,15 @@ async def send_result(env, user, sale_id, *, circle=False):
         )
         order = await orders.sudo().search_one(
             filter=[("sale_id", "=", sale_id)],
-            fields=["id", "state", "result_id", "channel_id", "chat_id", "external_chat_key", "delivery_state", "circle_state", "story_id"],
+            fields=["id", "state", "result_id", "channel_id", "chat_id", "external_chat_key", "delivery_state", "circle_state", "story_id", "migration_hold"],
         )
         if not sale or not order or not order.channel_id or not order.chat_id or not order.external_chat_key:
             raise HTTPException(404, "MOROZ_DELIVERY_CHAT_NOT_FOUND")
         if not user.is_admin:
             member = await ChatMember.check_membership(order.chat_id.id, user.id)
             ChatMember.check_permissions(member, ChatPermissions(can_write=True))
+        if order.migration_hold:
+            raise HTTPException(409, "MOROZ_MIGRATION_HOLD")
         state = getattr(order, delivery_field)
         if order.state == "delivered" and state == "sent":
             return
