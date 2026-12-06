@@ -35,5 +35,11 @@
   "revokeError": "Could not revoke the token. Try again.",
   "revokeConfirm": "Revoke “{{label}}”? Connected clients will lose access.",
   "loading": "Loading…",
-  "noUsers": "No eligible users found."
+  "noUsers": "No eligible users found.",
+  "allTools": "All tools",
+  "chooseSet": "Choose a tool set",
+  "issueForApp": "Issue token for this app",
+  "noTools": "Installed apps do not provide MCP tools.",
+  "readOnly": "Read only",
+  "toolsCatalog": "Tool catalog"
 }

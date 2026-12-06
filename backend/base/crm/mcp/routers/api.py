@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
 from backend.base.crm.auth_token.app import AuthTokenApp
-from backend.base.crm.mcp.registry import collect_tools
+from backend.base.crm.mcp.registry import collect_tools, iter_app_tools
 from backend.base.crm.mcp.tokens import (
     TOKEN_FIELDS,
     TokenIssue,
@@ -51,8 +51,9 @@ router_private = APIRouter(
 @router_private.get("/tools")
 async def list_available_tools(request: Request, issuer: int = Depends(admin)):
     return [
-        tool.describe()
-        for tool in collect_tools(request.app.state.env).values()
+        {**tool.describe(), "app_code": group.code, "app_name": group.name}
+        for group in iter_app_tools(request.app.state.env)
+        for tool in group.tools
     ]
 
 

@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from collections.abc import Iterator
 from typing import Any, Awaitable, Callable
 
 from pydantic import BaseModel
@@ -29,18 +30,36 @@ class Tool[Arguments: BaseModel, Result: BaseModel]:
         }
 
 
-def collect_tools(env: Environment) -> dict[str, Tool[Any, Any]]:
-    tools = {}
+@dataclass(frozen=True)
+class AppTools:
+    code: str
+    name: str
+    tools: tuple[Tool[Any, Any], ...]
+
+
+def iter_app_tools(env: Environment) -> Iterator[AppTools]:
+    seen: set[str] = set()
     for code in env.apps.get_names():
         if not env.is_installed(code):
             continue
-        provider = getattr(env.apps.get(code), "mcp_tools", None)
+        app = env.apps.get(code)
+        provider = getattr(app, "mcp_tools", None)
         if provider is None:
             continue
-        for tool in provider():
-            if tool.name in tools or not tool.name.startswith(f"fara_{code}_"):
+        tools = tuple(provider())
+        for tool in tools:
+            if tool.name in seen or not tool.name.startswith(f"fara_{code}_"):
                 raise RuntimeError(
                     f"Invalid MCP tool registration: {tool.name}"
                 )
-            tools[tool.name] = tool
-    return tools
+            seen.add(tool.name)
+        if tools:
+            yield AppTools(code, app.info.get("name", code), tools)
+
+
+def collect_tools(env: Environment) -> dict[str, Tool[Any, Any]]:
+    return {
+        tool.name: tool
+        for group in iter_app_tools(env)
+        for tool in group.tools
+    }

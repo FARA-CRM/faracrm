@@ -82,6 +82,16 @@ async def test_mcp_with_real_acl_and_token_lifecycle(
         "Authorization": f"Bearer {admin_token}",
         "Cookie": f"{env.settings.auth.cookie_name}={cookie}",
     }
+    catalog = await client.get("/mcp-admin/tools", headers=admin_headers)
+    assert catalog.status_code == 200
+    partner_tool = next(
+        tool for tool in catalog.json() if tool["name"] == TOOL
+    )
+    assert partner_tool["app_code"] == "partners"
+    assert partner_tool["app_name"]
+    assert partner_tool["description"]
+    assert partner_tool["annotations"]["readOnlyHint"] is True
+
     issued = await client.post(
         "/mcp-admin/tokens",
         headers=admin_headers,
