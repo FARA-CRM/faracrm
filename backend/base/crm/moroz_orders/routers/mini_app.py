@@ -38,7 +38,7 @@ WRITE_ACTIONS = {"input", "materials_done", "proof"}
 class Launch(BaseModel, extra="forbid"):
     platform: Literal["telegram", "max"]
     init_data: Annotated[str, StringConstraints(min_length=1, max_length=16000)]
-    action: Literal["list", "detail", "media", "start", "input", "materials_done", "proof"] = "list"
+    action: Literal["catalog", "list", "detail", "media", "start", "input", "materials_done", "proof"] = "list"
     id: Annotated[str, StringConstraints(pattern=r"^(?:[1-9][0-9]{0,18}|[A-F0-9]{10})$")] | None = None
     kind: Literal["video", "qr"] | None = None
     story: Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9-]{0,31}$")] | None = None
@@ -46,7 +46,7 @@ class Launch(BaseModel, extra="forbid"):
 
     @model_validator(mode="after")
     def require_target(self):
-        if (self.action not in ("list", "start")) != (self.id is not None):
+        if (self.action not in ("catalog", "list", "start")) != (self.id is not None):
             raise ValueError("An order ID is required only for an existing order")
         if (self.action == "start") != (self.story is not None):
             raise ValueError("A new order requires a story")
@@ -161,6 +161,9 @@ async def owned_orders(db, channel, kind, user, order_key):
         WITH routes AS ({OWNED_ROUTE})
         SELECT o.id, o.chat_id, o.sale_id, o.intake_key, o.state, o.migration_hold, o.receipt_id, o.materials_ready,
                o.bundle_id, o.result_id, o.qr_attachment_id, o.qr_state, o.qr_amount,
+               active_scene.position AS scene_position, active_scene.materials_ready AS scene_ready,
+               (SELECT count(*) FROM moroz_material AS material
+                WHERE material.order_id=o.id AND material.scene_id IS NOT DISTINCT FROM active_scene.id) AS material_count,
                sale.amount_total, sale.amount_paid, story.code AS story_code,
                COALESCE(b.name, story.name, 'Новый заказ') AS story
         FROM routes
@@ -168,12 +171,34 @@ async def owned_orders(db, channel, kind, user, order_key):
         JOIN moroz_order AS o ON o.sale_id=sale.id AND o.channel_id=routes.channel_id AND o.chat_id=routes.chat_id
         LEFT JOIN moroz_story AS story ON story.id=o.story_id
         LEFT JOIN moroz_bundle AS b ON b.id=o.bundle_id
+        LEFT JOIN moroz_scene AS active_scene ON active_scene.id=o.active_scene_id AND active_scene.order_id=o.id
         WHERE sale.active AND o.external_chat_key=routes.external_id
           AND (%s::text IS NULL OR CASE WHEN left(o.intake_key, 12) = 'legacy:core:'
                 THEN substring(o.intake_key FROM 13) ELSE o.sale_id::text END = %s)
         ORDER BY o.update_datetime DESC NULLS LAST, o.id DESC
         LIMIT 50
     """, (channel, kind, user, order_key, order_key))
+
+
+async def customer_catalog(models, channel, kind):
+    record = await models.moroz_channel.sudo().search_one(
+        filter=[("id", "=", channel), ("active", "=", True)], fields=["connector_id", "catalog_key"],
+    )
+    if not record or not await models.chat_connector.sudo().search_one(
+        filter=[("id", "=", record.connector_id.id), ("type", "=", kind), ("active", "=", True)], fields=["id"],
+    ):
+        raise HTTPException(503, "MOROZ_MINI_APP_UNAVAILABLE")
+    items = [{"code": story.code, "name": story.name, "description": story.description, "price": float(product.list_price)}
+             async for story, product in available_stories(models, record.catalog_key)]
+    bundles = await models.moroz_bundle.sudo().search(
+        filter=[("active", "=", True), ("catalog_key", "=", record.catalog_key)],
+        fields=["name", "first_price", "second_price"], limit=2,
+    )
+    if len(bundles) == 1:
+        bundle = bundles[0]
+        items.append({"code": "bundle", "name": bundle.name, "description": "Две сцены в одном фильме.",
+                      "price": float(bundle.first_price + bundle.second_price)})
+    return {"catalog": items}
 
 
 async def start_order(env, db, channel, kind, user, code):
@@ -320,6 +345,8 @@ async def mini_app_orders(request: Request, body: Launch):
         raise HTTPException(401, "MOROZ_MINI_APP_INVALID_LAUNCH") from None
     kind = "telegram" if body.platform == "telegram" else "max_bot"
     env = request.app.state.env
+    if body.action == "catalog":
+        return JSONResponse(await customer_catalog(env.models, channel, kind), headers=NO_CACHE)
     data, media = attachment_content(body)
     order_key = body.id if body.action != "list" else None
     async with env.apps.db.get_transaction() as db:
@@ -351,9 +378,17 @@ async def mini_app_orders(request: Request, body: Launch):
         return await order_media(env.models, row, body.kind, ready, qr)
     state = "photo" if row["state"] == "materials" else row["state"]
     summary = order_summary(row)
+    accepts_materials = not row["migration_hold"] and (
+        (row["scene_position"] is not None and not row["scene_ready"] and row["state"] in ("materials", "production"))
+        or (not row["bundle_id"] and row["state"] == "materials" and not row["materials_ready"])
+    )
+    accepts_proof = (not row["migration_hold"] and row["state"] == "payment" and row["qr_state"] == "sent"
+                     and not row["receipt_id"] and not row["amount_paid"] and row["qr_amount"] == row["amount_total"])
     return JSONResponse({"order": {
         **summary, "stage": state, "story_id": row["story_code"], "price": float(row["amount_total"] or 0),
         "bundle_id": summary["id"] if row["bundle_id"] else None,
         "paid": paid, "proof": bool(row["receipt_id"]), "qr": qr, "ready": ready, "hold": row["migration_hold"],
-        "materials_ready": row["materials_ready"],
+        "materials_ready": row["materials_ready"], "accepts_materials": accepts_materials,
+        "accepts_proof": accepts_proof, "material_count": row["material_count"],
+        "scene_position": row["scene_position"],
     }}, headers=NO_CACHE)

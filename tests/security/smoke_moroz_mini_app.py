@@ -64,13 +64,16 @@ def verify(config):
         key = slot["key_hex"]
         data = {"platform": platform, "init_data": sign(key, slot["user"])}
         operator = Stand()
+        options = guest.post(ROUTE, {**data, "action": "catalog"})["catalog"]
+        assert {item["price"] for item in options} == {400, 700, 1000}
+        assert slot["story"] in {item["code"] for item in options}
         start = {**data, "action": "start", "story": slot["story"]}
         expect_error(409, lambda: guest.post(ROUTE, {**start, "init_data": sign(key, slot["user"] + 1)}))
         expect_error(404, lambda: guest.post(ROUTE, {**start, "story": "unknown-story"}))
         assert len(operator.search("moroz_order", ["id"], channel_id=slot["channel_id"])) == 1
         opened = guest.post(ROUTE, start)["order"]
         draft_sale = int(opened["id"])
-        assert opened["stage"] == "photo"
+        assert opened["stage"] == "photo" and opened["accepts_materials"] and not opened["material_count"]
         assert opened["price"] == (1000 if platform == "max" else 700)
         assert bool(opened["bundle_id"]) == (platform == "max")
         assert guest.post(ROUTE, start)["order"] == opened
@@ -84,12 +87,14 @@ def verify(config):
         done = {**draft, "action": "materials_done"}
         expect_error(409, lambda: guest.post(ROUTE, done))
         expect_error(404, lambda: guest.post(ROUTE, {**material, "init_data": sign(key, slot["user"] + 1)}))
-        assert not guest.post(ROUTE, material)["order"]["materials_ready"]
-        assert not guest.post(ROUTE, material)["order"]["materials_ready"]
+        uploaded = guest.post(ROUTE, material)["order"]
+        assert not uploaded["materials_ready"] and uploaded["material_count"] == 1
+        assert guest.post(ROUTE, material)["order"]["material_count"] == 1
         saved = operator.search("attachments", ["id"], res_model="sales", res_id=draft_sale, public=False)
         assert len(saved) == 2, saved
-        assert guest.post(ROUTE, done)["order"]["materials_ready"]
-        assert guest.post(ROUTE, done)["order"]["materials_ready"]
+        submitted = guest.post(ROUTE, done)["order"]
+        assert submitted["materials_ready"] and not submitted["accepts_materials"]
+        assert guest.post(ROUTE, done)["order"] == submitted
         qr_route = f"/moroz-orders/by-sale/{draft_sale}/payment-qr"
         assert operator.post(qr_route, {"attachment_id": qr_attachment})["qr_state"] == "sent"
         assert guest.post(ROUTE, {**draft, "action": "detail"})["order"]["qr"]
