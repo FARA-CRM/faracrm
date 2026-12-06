@@ -331,6 +331,9 @@ from backend.base.crm.registration_email.app import RegistrationEmailApp
 from backend.base.crm.captcha.app import CaptchaApp
 from backend.base.crm.payment.app import PaymentApp
 from backend.base.crm.payment_tinkoff.app import PaymentTinkoffApp
+from backend.base.crm.payment_sales.app import PaymentSalesApp
+from backend.base.crm.payment_yookassa.app import PaymentYooKassaApp
+from backend.base.crm.payment_sbp.app import PaymentSbpApp
 from backend.base.crm.marketplace.app import MarketplaceApp
 from backend.base.crm.excel.app import ExcelApp
 from backend.base.crm.marketing.app import MarketingApp
@@ -528,6 +531,9 @@ class Apps(AppsCore):
     registration_email = RegistrationEmailApp()
     payment = PaymentApp()
     payment_tinkoff = PaymentTinkoffApp()
+    payment_sales = PaymentSalesApp()
+    payment_yookassa = PaymentYooKassaApp()
+    payment_sbp = PaymentSbpApp()
     marketplace = MarketplaceApp()
     excel = ExcelApp()
     marketing = MarketingApp()
