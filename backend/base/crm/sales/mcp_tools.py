@@ -3,7 +3,15 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict
 
 from backend.base.crm.mcp.registry import Tool
-from backend.base.crm.mcp.search import NamedRecord, SearchByName
+from backend.base.crm.mcp.search import (
+    CardResult,
+    ReadById,
+    RecordCard,
+    read_active_card,
+    NamedRecord,
+    SearchByName,
+)
+
 from backend.base.system.core.enviroment import Environment
 
 
@@ -37,7 +45,25 @@ async def search_orders(
     )
 
 
+class OrderCard(RecordCard):
+    date_order: datetime | None = None
+
+
+async def get_card(env: Environment, args: ReadById) -> CardResult[OrderCard]:
+    return CardResult[OrderCard](
+        record=await read_active_card(env.models.sale, args, OrderCard)
+    )
+
+
 TOOLS = (
+    Tool(
+        name="fara_sales_get",
+        description="Read an active sales order card by ID. Returns null when unavailable.",
+        input_model=ReadById,
+        output_model=CardResult[OrderCard],
+        handler=get_card,
+        read_only=True,
+    ),
     Tool(
         name="fara_sales_search",
         description="Search active sales orders by order name or reference.",

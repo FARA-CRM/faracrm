@@ -1,6 +1,12 @@
 from pydantic import BaseModel, ConfigDict, Field
 
 from backend.base.crm.mcp.registry import Tool
+from backend.base.crm.mcp.search import (
+    CardResult,
+    ReadById,
+    RecordCard,
+    read_active_card,
+)
 from backend.base.system.core.enviroment import Environment
 
 
@@ -41,7 +47,21 @@ async def search_partners(
     )
 
 
+async def get_card(env: Environment, args: ReadById) -> CardResult[RecordCard]:
+    return CardResult[RecordCard](
+        record=await read_active_card(env.models.partner, args, RecordCard)
+    )
+
+
 TOOLS = (
+    Tool(
+        name="fara_partners_get",
+        description="Read an active partner card by ID. Returns null when unavailable.",
+        input_model=ReadById,
+        output_model=CardResult[RecordCard],
+        handler=get_card,
+        read_only=True,
+    ),
     Tool(
         name="fara_partners_search",
         description="Search active CRM partners by name.",
