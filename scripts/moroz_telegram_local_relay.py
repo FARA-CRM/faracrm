@@ -1,5 +1,6 @@
 """Temporary, restricted Telegram long polling into the local FARA webhook."""
 
+import argparse
 from contextlib import closing
 from email import policy
 from email.parser import BytesParser
@@ -53,6 +54,11 @@ def chat_id(body, content_type):
     return values[0] if len(values) == 1 else None
 
 
+def private_message_chat(update):
+    chat = update.get("message", {}).get("chat", {})
+    return str(chat["id"]) if chat.get("type") == "private" and "id" in chat else None
+
+
 class TelegramRelay:
     def __init__(self, config, queue):
         self.token = config["token"]
@@ -86,18 +92,48 @@ class TelegramRelay:
                 return
             with db:
                 for update in json.loads(data)["result"]:
-                    chat = update.get("message", {}).get("chat", {})
-                    state = "pending" if chat.get("type") == "private" and str(chat.get("id")) in self.admins else "held"
+                    state = "pending" if private_message_chat(update) in self.admins else "held"
                     db.execute("INSERT OR IGNORE INTO updates VALUES (?, ?, ?)",
                                (update["update_id"], json.dumps(update), state))
             self.health = "polling"
-            for update_id, payload in list(db.execute("SELECT id,payload FROM updates WHERE state='pending' ORDER BY id")):
+            self.forward_pending(db)
+
+    def forward_pending(self, db):
+        paused_chats = set()
+        rows = list(db.execute("SELECT id,payload,state FROM updates WHERE state IN ('held','pending') ORDER BY id"))
+        for update_id, payload, state in rows:
+            recipient = private_message_chat(json.loads(payload))
+            if state == "held":
+                if recipient in self.admins:
+                    paused_chats.add(recipient)
+                continue
+            if recipient not in self.admins:
+                with db:
+                    db.execute("UPDATE updates SET state='held' WHERE id=? AND state='pending'", (update_id,))
+                continue
+            if recipient in paused_chats:
+                continue
+            try:
                 code, _, body = upstream(self.webhook, data=payload.encode(),
                                          headers={"Content-Type": "application/json"})
-                if code != 200 or not json.loads(body).get("ok"):
-                    continue
-                with db:
-                    db.execute("UPDATE updates SET state='forwarded' WHERE id=?", (update_id,))
+                accepted = code == 200 and json.loads(body).get("ok")
+            except (OSError, ValueError):
+                accepted = False
+            if not accepted:
+                paused_chats.add(recipient)
+                continue
+            with db:
+                db.execute("UPDATE updates SET state='forwarded' WHERE id=? AND state='pending'", (update_id,))
+
+    def requeue(self, recipient):
+        if recipient not in self.admins:
+            raise ValueError("This chat is outside the configured relay scope")
+        with closing(sqlite3.connect(self.queue)) as db, db:
+            rows = db.execute("SELECT id,payload FROM updates WHERE state='held' ORDER BY id")
+            ids = [(update_id,) for update_id, payload in rows
+                   if private_message_chat(json.loads(payload)) == recipient]
+            db.executemany("UPDATE updates SET state='pending' WHERE id=? AND state='held'", ids)
+        return len(ids)
 
     def handle(self, request, method):
         if request.path == "/health":
@@ -135,7 +171,16 @@ class TelegramRelay:
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--requeue-chat", help="Requeue held messages for one approved private chat")
+    args = parser.parse_args()
     relay = TelegramRelay(json.loads(Path("/state/config.json").read_text(encoding="utf-8")), "/state/updates.sqlite3")
+    if args.requeue_chat:
+        try:
+            print(json.dumps({"requeued": relay.requeue(args.requeue_chat)}))
+        except ValueError as exc:
+            parser.error(str(exc))
+        raise SystemExit(0)
 
     class Handler(BaseHTTPRequestHandler):
         def serve(self, method):
