@@ -106,3 +106,54 @@ async def test_mcp_result_and_errors(monkeypatch):
                 },
             )
         ).status_code == 202
+
+        async def modern_post(method, metadata, extra_headers=None, **params):
+            return await client.post(
+                "/mcp",
+                headers={
+                    "MCP-Protocol-Version": api.MODERN_VERSION,
+                    "Mcp-Method": method,
+                    **(extra_headers or {}),
+                },
+                json={
+                    "jsonrpc": "2.0",
+                    "id": 2,
+                    "method": method,
+                    "params": {"_meta": metadata, **params},
+                },
+            )
+
+        metadata = {
+            api.META_PREFIX + "protocolVersion": api.MODERN_VERSION,
+            api.META_PREFIX + "clientCapabilities": {},
+        }
+        discovered = (await modern_post("server/discover", metadata)).json()[
+            "result"
+        ]
+        assert discovered["supportedVersions"] == [api.MODERN_VERSION]
+        assert discovered["resultType"] == "complete"
+        malformed = await modern_post("tools/list", {})
+        assert malformed.status_code == 400
+        assert malformed.json()["error"]["code"] == -32602
+        for extra in (
+            {"Mcp-Method": "tools/list", "Mcp-Name": tool.name},
+            {"Mcp-Name": "another_tool"},
+            {"MCP-Protocol-Version": "2025-11-25", "Mcp-Name": tool.name},
+        ):
+            rejected = await modern_post(
+                "tools/call", metadata, extra, name=tool.name
+            )
+            assert rejected.status_code == 400
+            assert rejected.json()["error"]["code"] == -32020
+
+        unsupported = "2099-01-01"
+        rejected = await modern_post(
+            "server/discover",
+            {**metadata, api.META_PREFIX + "protocolVersion": unsupported},
+            {"MCP-Protocol-Version": unsupported},
+        )
+        assert rejected.status_code == 400
+        assert rejected.json()["error"]["code"] == -32022
+        assert (
+            api.MODERN_VERSION in rejected.json()["error"]["data"]["supported"]
+        )

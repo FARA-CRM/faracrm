@@ -132,27 +132,28 @@ async def test_mcp_with_real_acl_and_token_lifecycle(
 
     if os.getenv("FARA_MCP_TEST_SDK") == "1":
         from httpx2 import ASGITransport, AsyncClient
-        from mcp import ClientSession
+        from mcp import Client
         from mcp.client.streamable_http import streamable_http_client
 
-        async with AsyncClient(
-            transport=ASGITransport(app=app),
-            headers={"Authorization": headers["Authorization"]},
-        ) as sdk_http:
-            async with streamable_http_client(
-                "http://test/mcp",
-                http_client=sdk_http,
-            ) as (read, write):
-                async with ClientSession(read, write) as session:
-                    initialized = await session.initialize()
-                    assert initialized.protocol_version == "2025-11-25"
+        for mode, version in (
+            ("auto", "2026-07-28"),
+            ("legacy", "2025-11-25"),
+        ):
+            async with AsyncClient(
+                transport=ASGITransport(app=app),
+                headers={"Authorization": headers["Authorization"]},
+            ) as sdk_http:
+                transport = streamable_http_client(
+                    "http://test/mcp",
+                    http_client=sdk_http,
+                )
+                async with Client(transport, mode=mode) as sdk:
+                    assert sdk.protocol_version == version
+                    assert sdk.server_info.name == "FARA CRM"
                     assert [
-                        item.name
-                        for item in (await session.list_tools()).tools
+                        item.name for item in (await sdk.list_tools()).tools
                     ] == [TOOL]
-                    called = await session.call_tool(
-                        TOOL, {"query": "synthetic"}
-                    )
+                    called = await sdk.call_tool(TOOL, {"query": "synthetic"})
                     assert (
                         called.structured_content
                         == result["structuredContent"]
