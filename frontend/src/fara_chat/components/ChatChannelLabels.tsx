@@ -6,7 +6,7 @@ export function ChatChannelLabels({ connectors }: { connectors?: ChatConnector[]
   if (!connectors?.length) return null;
 
   return (
-    <Group gap={3} wrap="wrap">
+    <Group gap={3} wrap="nowrap" style={{ flexShrink: 0 }}>
       {connectors.map(({ id, type, name }) => (
         <Tooltip key={id} label={name}>
           <ThemeIcon size={18} variant="light" color={connectorColors[type] ?? 'gray'}

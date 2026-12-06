@@ -458,9 +458,12 @@ export function ChatList({
 
                   <Box style={{ flex: 1, overflow: 'hidden' }}>
                     <Group justify="space-between" wrap="nowrap" gap={4}>
-                      <Text fw={500} size="sm" truncate style={{ flex: 1 }}>
-                        {getDisplayName(chat)}
-                      </Text>
+                      <Group gap={4} wrap="nowrap" style={{ flex: 1, minWidth: 0 }}>
+                        <Text fw={500} size="sm" truncate>
+                          {getDisplayName(chat)}
+                        </Text>
+                        {showChannelLabels && <ChatChannelLabels connectors={chat.connectors} />}
+                      </Group>
                       {chat.is_pinned && (
                         <IconPin
                           size={14}
@@ -515,8 +518,6 @@ export function ChatList({
                         </Menu.Dropdown>
                       </Menu>
                     </Group>
-
-                    {showChannelLabels && <ChatChannelLabels connectors={chat.connectors} />}
 
                     <Group justify="space-between" wrap="nowrap">
                       <Text size="xs" c="dimmed" truncate style={{ flex: 1 }}>

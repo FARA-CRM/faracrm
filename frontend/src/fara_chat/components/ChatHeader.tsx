@@ -152,16 +152,18 @@ export function ChatHeader({
           </Box>
 
           <Box style={{ overflow: 'hidden' }}>
-            <Text fw={600} truncate>
-              {displayName}
-            </Text>
+            <Group gap={6} wrap="nowrap">
+              <Text fw={600} truncate>
+                {displayName}
+              </Text>
+              {showChannelLabels && <ChatChannelLabels connectors={chat.connectors} />}
+            </Group>
             <Text
               size="sm"
               c={typingUsers.length > 0 ? 'blue' : 'dimmed'}
               truncate>
               {getSubtitle()}
             </Text>
-            {showChannelLabels && <ChatChannelLabels connectors={chat.connectors} />}
           </Box>
         </Group>
 

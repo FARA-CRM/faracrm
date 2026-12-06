@@ -41,7 +41,8 @@ test('customer chat labels and source filter use linked connectors', async ({
   await page.goto('/chat?section=clients');
   await expect(page.getByText(chats[0], { exact: true })).toBeVisible();
   await expect(page.getByText(chats[1], { exact: true })).toBeVisible();
-  await expect(page.getByRole('img', { name: telegramName })).toBeVisible();
+  const listTitle = page.getByText(chats[0], { exact: true });
+  await expect(listTitle.locator('..').getByRole('img', { name: telegramName })).toBeVisible();
 
   await page.getByRole('button', { name: 'Источник' }).click();
   await page.getByRole('menuitem', { name: telegramName }).click();
@@ -50,6 +51,9 @@ test('customer chat labels and source filter use linked connectors', async ({
 
   await page.getByText(chats[0], { exact: true }).click();
   await expect(page.getByRole('img', { name: telegramName })).toHaveCount(2);
+  const titleRows = page.getByText(chats[0], { exact: true }).locator('..')
+    .filter({ has: page.getByRole('img', { name: telegramName }) });
+  await expect(titleRows).toHaveCount(2);
   await page.getByTitle('Настройки чата', { exact: true }).click();
   await page.getByRole('switch', { name: 'Значки каналов в шапке чата' }).press('Space');
   await expect(page.getByRole('img', { name: telegramName })).toHaveCount(1);
