@@ -18,6 +18,7 @@ import type { RootState } from '@/store/store';
 // Ленивая загрузка кастомных страниц. React.lazy → компонент suspend-ится на
 // загрузке чанка, поэтому единственный <Suspense> в FaraRouters может удержать
 // старый экран на переходе (см. комментарий у FaraRouters).
+const ChatBotsPage = lazy(() => import('@/fara_chat/components/ChatBotsPage'));
 const ChatPageComponent = lazy(() => import('@/fara_chat/components/ChatPage'));
 const TurnSettingsPageComponent = lazy(
   () => import('@/fara_chat/components/TurnSettingsPage'),
@@ -182,6 +183,7 @@ const FaraRouters = ({ dashboard }: { dashboard?: ReactNode }) => {
 
             {/* Кастомные страницы */}
             <Route path="chat/*" element={<ChatPage />} />
+            <Route path="chat-bots" element={<ChatBotsPage />} />
             <Route path="turn" element={<TurnSettingsPageComponent />} />
             <Route path="apps" element={<AppsPageComponent />} />
             <Route path="neurocreator" element={<Navigate to="/video_generation" replace />} />

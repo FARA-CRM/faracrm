@@ -15,6 +15,7 @@
     "hint": "Drag the sections into order and hide any you do not need. The first visible section opens by default."
   },
   "menu": {
+    "bots": "Chat bots",
     "chats": "Chats",
     "chat_connector": "Connectors",
     "phone_number": "Numbers",
@@ -172,6 +173,35 @@
     "cannotInvite": "You cannot invite members to this chat",
     "cannotPin": "You cannot pin messages in this chat",
     "cannotDelete": "You cannot delete this message"
+  },
+  "bots": {
+    "maxProfile": "How to edit the MAX profile",
+    "contacts": "Contacts",
+    "noContacts": "This bot has no contacts with linked conversations yet.",
+    "previous": "Previous",
+    "next": "Next",
+    "add": "Add bot",
+    "empty": "Connect a Telegram or MAX bot to manage it here.",
+    "dialogs": "Conversations",
+    "connection": "Connection",
+    "profile": "Profile",
+    "activity": "Statistics",
+    "delivery": "Delivery failures",
+    "verify": "Check connection",
+    "connected": "API responding",
+    "disabled": "Disabled",
+    "enabled": "Enabled",
+    "unavailable": "API unavailable",
+    "description": "Bot description",
+    "save": "Save description",
+    "avatar": "Upload JPG avatar",
+    "requestFailed": "The request failed.",
+    "incoming": "Incoming",
+    "outgoing": "Outgoing",
+    "failed": "Failed",
+    "lastMessage": "Last message",
+    "refresh": "Refresh",
+    "noErrors": "No delivery failures"
   },
   "connector": {
     "title": "Chat Connectors",

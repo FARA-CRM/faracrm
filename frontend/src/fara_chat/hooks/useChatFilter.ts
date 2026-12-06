@@ -36,9 +36,9 @@ export function useChatFilter() {
   const visibleSections = sectionOrder.filter(section => !hiddenSections.includes(section));
 
   const folderId = params.get('folder_id');
-  const connectorId = params.get('connector_id');
+  const connectorId = params.get('bot') || params.get('connector_id');
   const filter: ChatFilter = {
-    section: parseSection(params, visibleSections[0]),
+    section: params.has('bot') ? undefined : parseSection(params, visibleSections[0]),
     folder_id: folderId ? Number(folderId) : undefined,
     chat_type:
       (params.get('chat_type') as ChatFilter['chat_type']) || undefined,

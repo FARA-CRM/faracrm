@@ -78,6 +78,13 @@ const menuTree: GroupConfig[] = [
         label: 'Чаты',
         labelKey: 'chat:menu.chats',
       },
+      {
+        id: 'menu_chat_bots',
+        to: '/chat-bots',
+        label: 'Чат-боты',
+        labelKey: 'chat:menu.bots',
+        visibleForRoles: ['system_admin'],
+      },
       // Контакты — прямой доступ из раздела "Общение".
       {
         id: 'category_comm_settings',

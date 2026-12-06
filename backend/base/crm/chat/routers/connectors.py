@@ -14,8 +14,9 @@
 
 from typing import TYPE_CHECKING, Literal
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Request
-from pydantic import AwareDatetime
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
+import httpx
+from pydantic import AwareDatetime, BaseModel, Field
 
 from backend.base.crm.auth_token.app import AuthTokenApp
 
@@ -256,3 +257,174 @@ async def get_my_connectors(req: Request):
     return {
         "data": [{"type": row["type"], "name": row["name"]} for row in result]
     }
+
+
+BOT_CONNECTOR_TYPES = ("telegram", "max_bot", "max_business")
+BOT_FIELDS = [
+    "id",
+    "name",
+    "type",
+    "active",
+    "webhook_state",
+    "external_account_id",
+]
+
+
+async def _bot_connector(req: Request, connector_id: int):
+    req.state.session.check_system_admin()
+    model = req.app.state.env.models.chat_connector
+    connector = await model.search_one(
+        filter=[
+            ("id", "=", connector_id),
+            ("type", "in", BOT_CONNECTOR_TYPES),
+        ],
+    )
+    if not connector:
+        raise HTTPException(404, "Bot connector not found")
+    return connector
+
+
+@router_private.get("/chat-bots")
+async def list_chat_bots(req: Request):
+    req.state.session.check_system_admin()
+    connectors = await req.app.state.env.models.chat_connector.search(
+        filter=[("type", "in", BOT_CONNECTOR_TYPES)],
+        fields=BOT_FIELDS,
+        sort="name",
+        order="asc",
+    )
+    return {"data": connectors}
+
+
+@router_private.get("/chat-bots/{connector_id}/activity")
+async def get_chat_bot_activity(req: Request, connector_id: int):
+    connector = await _bot_connector(req, connector_id)
+    env = req.app.state.env
+    async with env.apps.db.get_transaction() as session:
+        metrics = await session.execute(
+            """
+            SELECT count(*) FILTER (WHERE author_partner_id IS NOT NULL) AS incoming,
+                   count(*) FILTER (WHERE author_user_id IS NOT NULL) AS outgoing,
+                   count(*) FILTER (WHERE send_failed IS TRUE) AS failed,
+                   max(create_datetime) AS last_message_at
+            FROM chat_message
+            WHERE connector_id = %s AND is_deleted IS NOT TRUE
+            """,
+            (connector.id,),
+        )
+        dialogs = await session.execute(
+            """
+            SELECT count(DISTINCT chat_id) AS dialogs
+            FROM chat_external_chat WHERE connector_id = %s
+            """,
+            (connector.id,),
+        )
+        errors = await session.execute(
+            """
+            SELECT m.id, m.chat_id, c.name AS chat_name, m.create_datetime
+            FROM chat_message m JOIN chat c ON c.id = m.chat_id
+            WHERE m.connector_id = %s AND m.send_failed IS TRUE
+              AND m.is_deleted IS NOT TRUE
+            ORDER BY m.id DESC LIMIT 20
+            """,
+            (connector.id,),
+        )
+    return {"data": {**dict(metrics[0]), **dict(dialogs[0]), "errors": errors}}
+
+
+@router_private.get("/chat-bots/{connector_id}/contacts")
+async def get_chat_bot_contacts(
+    req: Request, connector_id: int, offset: int = Query(0, ge=0)
+):
+    connector = await _bot_connector(req, connector_id)
+    env = req.app.state.env
+    async with env.apps.db.get_transaction() as session:
+        contacts = await session.execute(
+            """
+            SELECT p.id, p.name, max(c.id) AS chat_id
+            FROM chat_external_chat ec
+            JOIN chat c ON c.id = ec.chat_id AND c.active
+            JOIN chat_member m ON m.chat_id = c.id AND m.is_active
+            JOIN partners p ON p.id = m.partner_id
+            WHERE ec.connector_id = %s
+            GROUP BY p.id, p.name
+            ORDER BY p.name, p.id
+            LIMIT 26 OFFSET %s
+            """,
+            (connector.id, offset),
+        )
+    return {"data": contacts[:25], "has_next": len(contacts) > 25}
+
+
+@router_private.post("/chat-bots/{connector_id}/profile/check")
+async def check_chat_bot_profile(req: Request, connector_id: int):
+    connector = await _bot_connector(req, connector_id)
+    if not connector.active:
+        return {"data": {"status": "disabled"}}
+    try:
+        if connector.type == "telegram":
+            profile = await connector.strategy.get_bot_profile(connector)
+        else:
+            profile = await connector.strategy.get_self_account_id(connector)
+            if (
+                not isinstance(profile.get("user_id"), int)
+                or profile.get("is_bot") is not True
+            ):
+                raise ValueError("Invalid bot identity")
+    except (httpx.HTTPError, ValueError, TypeError, AttributeError):
+        return {"data": {"status": "unavailable"}}
+    return {
+        "data": {
+            "status": "connected",
+            "account_id": str(profile.get("id") or profile["user_id"]),
+            "name": profile.get("first_name"),
+            "username": profile.get("username"),
+            "description": profile.get("description"),
+            "avatar_url": profile.get("avatar_url"),
+        }
+    }
+
+
+class BotDescription(BaseModel):
+    description: str = Field(max_length=512)
+
+
+@router_private.put("/chat-bots/{connector_id}/profile/description")
+async def set_chat_bot_description(
+    req: Request, connector_id: int, data: BotDescription
+):
+    connector = await _bot_connector(req, connector_id)
+    if connector.type != "telegram" or not connector.active:
+        raise HTTPException(409, "Profile editing is unavailable")
+    try:
+        await connector.strategy.update_bot_description(
+            connector, data.description
+        )
+    except (httpx.HTTPError, ValueError):
+        raise HTTPException(
+            502, "Provider rejected the bot profile update"
+        ) from None
+    return {"data": {"description": data.description}}
+
+
+@router_private.put("/chat-bots/{connector_id}/profile/avatar")
+async def set_chat_bot_avatar(req: Request, connector_id: int):
+    connector = await _bot_connector(req, connector_id)
+    if connector.type != "telegram" or not connector.active:
+        raise HTTPException(409, "Profile editing is unavailable")
+    if req.headers.get("content-type") != "image/jpeg":
+        raise HTTPException(415, "Choose a JPG image")
+    content = bytearray()
+    async for chunk in req.stream():
+        if len(content) + len(chunk) > 5 * 1024 * 1024:
+            raise HTTPException(413, "Image exceeds 5 MiB")
+        content.extend(chunk)
+    if not content.startswith(b"\xff\xd8\xff"):
+        raise HTTPException(415, "Choose a JPG image")
+    try:
+        await connector.strategy.update_bot_avatar(connector, bytes(content))
+    except (httpx.HTTPError, ValueError):
+        raise HTTPException(
+            502, "Provider rejected the bot profile update"
+        ) from None
+    return {"data": {"updated": True}}

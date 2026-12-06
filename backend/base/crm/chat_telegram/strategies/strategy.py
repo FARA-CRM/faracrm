@@ -1,6 +1,7 @@
 # Copyright 2025 FARA CRM
 # Chat module - Telegram strategy
 
+import base64
 import json
 import logging
 import re
@@ -50,6 +51,101 @@ class TelegramStrategy(ChatStrategyBase):
         token = f"bot{connector.access_token}"
         base_url = connector.connector_url or self.BASE_API_URL
         return f"{base_url}/{token}/{method}"
+
+    async def _profile_request(self, client, connector, method, **kwargs):
+        response = await client.post(
+            self._get_api_url(connector, method), **kwargs
+        )
+        result = response.json()
+        if (
+            not response.is_success
+            or not isinstance(result, dict)
+            or not result.get("ok")
+            or "result" not in result
+        ):
+            raise ValueError("Telegram rejected the profile request")
+        return result["result"]
+
+    async def get_bot_profile(self, connector):
+        async with httpx.AsyncClient(timeout=self.TIMEOUT) as client:
+            info = await self._profile_request(client, connector, "getMe")
+            if info.get("is_bot") is not True or not isinstance(
+                info.get("id"), int
+            ):
+                raise ValueError("Invalid bot identity")
+            description = await self._profile_request(
+                client, connector, "getMyDescription"
+            )
+            avatar = await self._get_bot_avatar(client, connector, info["id"])
+            return {
+                **info,
+                "description": description.get("description"),
+                "avatar_url": avatar,
+            }
+
+    async def _get_bot_avatar(self, client, connector, account_id: int):
+        """Return a thumbnail without exposing a URL containing the bot token."""
+        try:
+            profile = await self._profile_request(
+                client,
+                connector,
+                "getUserProfilePhotos",
+                json={"user_id": account_id, "limit": 1},
+            )
+            if not profile.get("photos") or not profile["photos"][0]:
+                return None
+            thumb = profile["photos"][0][0]
+            file = await self._profile_request(
+                client,
+                connector,
+                "getFile",
+                json={"file_id": thumb["file_id"]},
+            )
+            if not file.get("file_path") or file.get("file_size", 0) > 262_144:
+                return None
+            response = await client.get(
+                self._get_file_url(connector, file["file_path"])
+            )
+            if not response.is_success or not response.content.startswith(
+                b"\xff\xd8\xff"
+            ):
+                return None
+            if len(response.content) > 262_144:
+                return None
+            return "data:image/jpeg;base64," + base64.b64encode(
+                response.content
+            ).decode("ascii")
+        except (
+            httpx.HTTPError,
+            ValueError,
+            TypeError,
+            KeyError,
+            AttributeError,
+        ):
+            return None
+
+    async def update_bot_description(self, connector, description: str):
+        async with httpx.AsyncClient(timeout=self.TIMEOUT) as client:
+            await self._profile_request(
+                client,
+                connector,
+                "setMyDescription",
+                json={"description": description},
+            )
+
+    async def update_bot_avatar(self, connector, content: bytes):
+        async with httpx.AsyncClient(timeout=self.TIMEOUT) as client:
+            await self._profile_request(
+                client,
+                connector,
+                "setMyProfilePhoto",
+                data={
+                    "photo": json.dumps(
+                        {"type": "static", "photo": "attach://avatar"}
+                    )
+                },
+                files={"avatar": ("avatar.jpg", content, "image/jpeg")},
+            )
 
     def _get_file_url(self, connector: "ChatConnector", file_path: str) -> str:
         """Формирует URL для скачивания файла."""

@@ -1,6 +1,6 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { useMediaQuery } from '@mantine/hooks';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   Box,
   Text,
@@ -10,6 +10,7 @@ import {
   Paper,
   ScrollArea,
   Tabs,
+  Anchor,
 } from '@mantine/core';
 import { IconMessageCircle } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
@@ -137,6 +138,7 @@ export function ChatPage({
   // undefined-поля в ключ кэша RTK Query не попадают (сериализация JSON).
   const [searchParams, setSearchParams] = useSearchParams();
   const { filter } = useChatFilter();
+  const botId = Number(searchParams.get('bot')) || undefined;
   const getChatsArgs: GetChatsArgs = { limit: 100, ...filter };
 
   const [markChatAsRead] = useMarkChatAsReadMutation();
@@ -175,10 +177,12 @@ export function ChatPage({
     // На мобильном список и переписка — разные экраны: показываем чат.
     if (isMobile) setShowSidebar(false);
     setSearchParams(
-      { section: openChat.section ?? chatSection(openChat) },
+      botId
+        ? { bot: String(botId) }
+        : { section: openChat.section ?? chatSection(openChat) },
       { replace: true },
     );
-  }, [openChatId, openChat, searchParams]);
+  }, [openChatId, openChat, searchParams, botId]);
 
   // Значок контакта без чата: ?new_contact=<id контакта> — визард создания
   // с этим собеседником (подставляет сам NewChatModal); создаёт
@@ -217,7 +221,10 @@ export function ChatPage({
     sourceTab && connectorNames.has(sourceTab.connectorId)
       ? sourceTab.connectorId
       : undefined;
-  const replyConnectorId = sourceConnectorId ?? selectedConnectorId ?? undefined;
+  const replyConnectorId = botId ?? sourceConnectorId ?? selectedConnectorId ?? undefined;
+  const botConnector = botId == null
+    ? undefined
+    : availableConnectors.find(connector => connector.connector_id === botId);
 
   // При открытии чата подставляем коннектор по умолчанию из ответа бэкенда:
   // галочка пользователя в свитчере, иначе канал, из которого пришёл чат;
@@ -453,7 +460,16 @@ export function ChatPage({
               showDeletedMessages={showDeletedMessages}
               onToggleShowDeletedMessages={setShowDeletedMessages}
             />
-            {sources.length > 1 && (
+            {botId != null && (
+              <Box px="sm" py="xs">
+                <Anchor component={Link} to={`/chat-bots?id=${botId}`} size="sm">
+                  {botConnector
+                    ? `${t('sendVia')}: ${botConnector.connector_name}`
+                    : t('menu.bots')}
+                </Anchor>
+              </Box>
+            )}
+            {botId == null && sources.length > 1 && (
               <ScrollArea type="auto" style={{ flexShrink: 0 }}>
                 <Tabs
                   value={String(sourceConnectorId ?? 'all')}
@@ -502,7 +518,7 @@ export function ChatPage({
                   skipMarkAsReadRef.current = true;
                 }}
                 showDeletedMessages={showDeletedMessages}
-                connectorId={sourceConnectorId}
+                connectorId={botId ?? sourceConnectorId}
                 connectorNames={connectorNames}
               />
             </Box>
@@ -513,9 +529,9 @@ export function ChatPage({
                 currentUserName={currentUserName}
                 onTyping={handleTyping}
                 connectorId={replyConnectorId}
-                disabled={!currentConnectors}
+                disabled={!currentConnectors || (botId != null && !botConnector)}
                 connectors={availableConnectors}
-                onConnectorSelect={sourceConnectorId == null ? setSelectedConnectorId : undefined}
+                onConnectorSelect={botId == null && sourceConnectorId == null ? setSelectedConnectorId : undefined}
                 defaultConnectorId={defaultConnectorId}
                 onSetDefaultConnector={handleSetDefaultConnector}
                 onMessageSent={handleChatAreaClick}
