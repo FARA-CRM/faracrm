@@ -7,6 +7,7 @@ and by a separately authorized importer with a pre-matched sale and assets.
 
 import argparse
 import json
+import re
 import sqlite3
 from collections import Counter
 from contextlib import closing
@@ -133,9 +134,43 @@ def compile_snapshot(connection, source_id, mapping):
     }
 
 
-def inventory(source):
+def local_video(folder, source_id, suffix):
+    if not re.fullmatch(r"[A-F0-9]{10}", source_id):
+        raise ValueError("Invalid Core order ID for local media")
+    path = (folder / (source_id + suffix)).resolve()
+    if not path.is_relative_to(folder) or not path.is_file() or path.stat().st_size == 0:
+        return None
+    return path
+
+
+def asset_readiness(connection, source_id, folder):
+    """Report where to acquire each attachment without disclosing paths or file IDs."""
+    _, bundle, parts, renders, proof, film = read_order(connection, source_id)
+    for part, render in zip(parts, renders):
+        for field in ("photo_file_id", "gift_file_id"):
+            if field in part.keys() and part[field]:
+                yield "material_from_messenger"
+        if render and render["state"] == "ready":
+            if folder is not None:
+                yield "render_local" if local_video(folder, part["id"], ".mp4") else "render_missing"
+        if not bundle and render and render["circle_delivery"] == "sent" and folder is not None:
+            yield "circle_local" if local_video(folder, part["id"], ".circle.mp4") else "circle_missing"
+    if bundle and film and film["state"] == "ready" and folder is not None:
+        yield "bundle_local" if local_video(folder, source_id, ".bundle.mp4") else "bundle_missing"
+    if proof and proof["proof_at"]:
+        if "proof_file_id" in proof.keys() and proof["proof_file_id"]:
+            yield "receipt_from_messenger"
+        else:
+            yield "receipt_manual_review"
+
+
+def inventory(source, render_dir=None):
     states = Counter()
     reasons = Counter()
+    assets = Counter()
+    folder = Path(render_dir).resolve(strict=True) if render_dir is not None else None
+    if folder is not None and not folder.is_dir():
+        raise ValueError('Render directory must be a directory')
     with closing(connect(source)) as db:
         db.execute("BEGIN")
         for (root,) in db.execute("""
@@ -144,19 +179,24 @@ def inventory(source):
         """):
             try:
                 entry = summarize(db, root)
+                found = list(asset_readiness(db, root, folder))
             except ValueError:
                 reasons["unclassified_source"] += 1
                 continue
             states[entry["state"]] += 1
+            assets.update(found)
             reasons.update(entry["blockers"])
             if entry["receipt_expected"]:
                 reasons["receipt_transfer_required"] += 1
             if entry["state"] in ("ready", "delivered"):
                 reasons["result_transfer_required"] += 1
-    return {"states": dict(sorted(states.items())), "checks": dict(sorted(reasons.items()))}
+    return {"states": dict(sorted(states.items())), "checks": dict(sorted(reasons.items())),
+            "assets": dict(sorted(assets.items()))}
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
-    print(json.dumps(inventory(parser.parse_args().source), ensure_ascii=False))
+    parser.add_argument("--render-dir", type=Path)
+    args = parser.parse_args()
+    print(json.dumps(inventory(args.source, args.render_dir), ensure_ascii=False))

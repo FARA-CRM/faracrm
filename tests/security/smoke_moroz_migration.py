@@ -36,6 +36,8 @@ def fixture(path, legacy_ids):
           ('{legacy_ids[1]}','running','pending','none'),
           ('{legacy_ids[2]}','ready','bundle','none'),
           ('{legacy_ids[3]}','ready','sent','sent');
+        ALTER TABLE video_orders ADD COLUMN photo_file_id TEXT;
+        UPDATE video_orders SET photo_file_id='fixture-photo' WHERE id='{legacy_ids[0]}';
         INSERT INTO video_order_payments VALUES ('{legacy_ids[0]}',1001,1002);
         """)
 
@@ -116,6 +118,14 @@ def main():
         path = Path(directory) / "core-fixture.sqlite3"
         fixture(path, legacy_ids)
         assert inventory(path)["states"] == {"delivered": 1, "payment": 1, "production": 2}
+        render_dir = path.parent / "renders"
+        render_dir.mkdir()
+        (render_dir / f"{legacy_ids[3]}.mp4").write_bytes(VIDEO.read_bytes())
+        (render_dir / f"{legacy_ids[3]}.circle.mp4").touch()
+        assert inventory(path, render_dir)["assets"] == {
+            "circle_missing": 1, "material_from_messenger": 1, "receipt_manual_review": 1,
+            "render_local": 1, "render_missing": 1,
+        }
         with closing(connect(path)) as db:
             sale, channel, account, chat, _, _ = make_sale(stand, "telegram", telegram, suffix, [night])
             photo = upload(stand, sale, "legacy-photo.png", "image/png", qr_sample())
