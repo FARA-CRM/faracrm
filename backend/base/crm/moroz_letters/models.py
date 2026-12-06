@@ -52,3 +52,12 @@ class MorozFamilyInvite(AuditMixin, DotModel):
     digest: str = Char(max_length=64, required=True, unique=True, private=True, copy=False)
     expires_at: datetime = Datetime(required=True)
     consumed_at: datetime | None = Datetime()
+
+class MorozLetterArchive(AuditMixin, DotModel):
+    __table__ = "moroz_letter_archive"
+
+    id: int = Integer(primary_key=True)
+    family_id: MorozFamilyLink = Many2one(lambda: env.models.moroz_family_link, required=True, ondelete="restrict")
+    message_id: "ChatMessage" = Many2one(lambda: env.models.chat_message, required=True, unique=True, ondelete="restrict")
+    source_key: str = Char(max_length=64, required=True, unique=True, private=True, copy=False)
+    fingerprint: str = Char(max_length=64, required=True, private=True, copy=False)

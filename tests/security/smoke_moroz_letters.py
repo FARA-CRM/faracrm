@@ -1,9 +1,10 @@
 """Verify the separate child-letter registry on isolated FARA 8951."""
 
+from base64 import b64encode
 from secrets import token_hex
 
 from smoke_moroz_chat_intake import Stand, expect_error, telegram
-from smoke_moroz_migration import make_sale
+from smoke_moroz_migration import VIDEO, make_sale
 
 
 def route(stand):
@@ -31,12 +32,29 @@ if __name__ == "__main__":
     assert staged["state"] == "staged" and stand.post(base, data) == staged
     expect_error(409, lambda: stand.post(base, {**data, "approval_reference": "contradicting reference"}))
     expect_error(409, lambda: stand.post(base, {**data, "child": parent, "parent": child}))
+    history_url = f"{base}/{staged['id']}/history"
+    archive = {"entries": [
+        {"message_id": 80, "timestamp": 1700000000, "direction": "incoming", "kind": "text", "text": "Архив письма"},
+        {"message_id": 81, "timestamp": 1700000010, "direction": "outgoing", "kind": "video_note",
+         "file": b64encode(VIDEO.read_bytes()).decode()},
+    ]}
+    assert stand.post(history_url, archive) == {"chat_id": child_chat, "imported": 2}
+    assert stand.post(history_url, archive) == {"chat_id": child_chat, "imported": 0}
+    assert not stand.search("moroz_letter_delivery", ["id"], family_id=staged["id"])
+    archived = stand.call(f"/chats/{child_chat}/messages")["data"]
+    assert sum(line["body"] == "Архив письма" for line in archived) == 1
+    video, = [file for line in archived for file in line["attachments"]]
+    archived_video_id = video["id"]
+    private, = stand.search("attachments", ["public", "mimetype"], id=video["id"])
+    assert not private["public"] and private["mimetype"] == "video/mp4"
     approval = f"{base}/{staged['id']}/approve"
     expect_error(409, lambda: stand.post(approval, {"approval_reference": "different"}))
     stand.post(child_webhook, telegram(2, int(child["external_key"]), child_stamp, "Письмо до подтверждения"))
     assert not stand.search("moroz_letter_delivery", ["id"], family_id=staged["id"])
     assert stand.post(approval, {"approval_reference": data["approval_reference"]})["state"] == "approved"
 
+    assert stand.post(child_webhook, telegram(80, int(child["external_key"]), child_stamp, "Архив письма"))["ok"]
+    assert not stand.search("moroz_letter_delivery", ["id"], family_id=staged["id"])
     letter = telegram(3, int(child["external_key"]), child_stamp, "Тестовое письмо")
     assert stand.post(child_webhook, letter)["ok"] and stand.post(child_webhook, letter)["ok"]
     first, = stand.search("moroz_letter_delivery", ["target_message_id", "state", "direction"], family_id=staged["id"])
@@ -67,7 +85,7 @@ if __name__ == "__main__":
     results = stand.search("moroz_letter_delivery", ["target_message_id", "state", "direction"], family_id=staged["id"])
     assert len(results) == 4 and all(item["state"] == "sent" for item in results), results
     child_notes = [message for message in stand.call(f"/chats/{child_chat}/messages")["data"]
-                   if message["author"]["type"] == "user" and any(a["mimetype"] == "video/mp4" for a in message["attachments"])]
+                   if message["author"]["type"] == "user" and any(a["mimetype"] == "video/mp4" and a["id"] != archived_video_id for a in message["attachments"])]
     assert len(child_notes) == 1 and not child_notes[0]["send_failed"]
     video, = child_notes[0]["attachments"]
     stored, = stand.search("attachments", ["public"], id=video["id"])

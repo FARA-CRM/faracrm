@@ -299,7 +299,7 @@ from backend.base.crm.video_minimax.app import MiniMaxSettings, VideoMiniMaxApp
 from backend.base.crm.partners.app import PartnersApp
 from backend.base.crm.sales.app import SalesApp
 from backend.base.crm.moroz_letters.app import MorozLettersApp
-from backend.base.crm.moroz_letters.models import MorozFamilyInvite, MorozFamilyLink, MorozLetterDelivery
+from backend.base.crm.moroz_letters.models import MorozFamilyInvite, MorozFamilyLink, MorozLetterArchive, MorozLetterDelivery
 from backend.base.crm.moroz_orders.app import MorozOrdersApp
 from backend.base.crm.moroz_orders.models import (
     MorozBundle, MorozChannel, MorozIncomingEvent, MorozMaterial, MorozOrder, MorozScene, MorozStory, MorozStoryExample, MorozSupportMessage, MorozVariant,
@@ -411,6 +411,7 @@ class Models(ModelsCore, ExtensibleMixin):
     moroz_incoming_event = MorozIncomingEvent
     moroz_family_invite = MorozFamilyInvite
     moroz_family_link = MorozFamilyLink
+    moroz_letter_archive = MorozLetterArchive
     moroz_letter_delivery = MorozLetterDelivery
     moroz_material = MorozMaterial
     moroz_support_message = MorozSupportMessage
