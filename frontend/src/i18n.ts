@@ -2,6 +2,7 @@ import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import LanguageDetector from 'i18next-browser-languagedetector';
 import dayjs from 'dayjs';
+import { interfaceLanguage, loadSession } from '@/services/auth/sessionStorage';
 import 'dayjs/locale/ru';
 import 'dayjs/locale/en';
 
@@ -193,6 +194,10 @@ i18n
   .use(initReactI18next)
   .init({
     resources,
+    lng: interfaceLanguage(loadSession()?.user_id?.lang_code),
+    supportedLngs: ['en', 'ru'],
+    load: 'languageOnly',
+    initAsync: false,
     fallbackLng: 'ru',
     defaultNS: 'common',
     ns: [
@@ -246,6 +251,7 @@ const syncDayjsLocale = (lng: string) => {
   // i18next может отдать 'en-US', dayjs знает 'en' — берём первую часть
   const short = (lng || 'en').split('-')[0];
   dayjs.locale(short);
+  document.documentElement.lang = short;
 };
 syncDayjsLocale(i18n.language);
 i18n.on('languageChanged', syncDayjsLocale);

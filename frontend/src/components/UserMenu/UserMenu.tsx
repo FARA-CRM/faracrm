@@ -34,7 +34,7 @@ import { useDisclosure, useMediaQuery } from '@mantine/hooks';
 import { useLocation } from 'react-router-dom';
 import { DocsDrawer } from '@/components/Docs/DocsDrawer';
 import { resolveDocKey } from '@/components/Docs/docsIndex';
-import { logOut, storeSession, selectCurrentSession } from '@/slices/authSlice';
+import { logOut, storeSession, selectCurrentSession, setSessionLanguage } from '@/slices/authSlice';
 import { authApi, useLogoutMutation } from '@/services/auth/auth';
 import { attachmentPreviewUrl } from '@/utils/attachmentUrls';
 import {
@@ -42,6 +42,7 @@ import {
   useSearchQuery,
   useUpdateMutation,
 } from '@/services/api/crudApi';
+import { interfaceLanguage } from '@/services/auth/sessionStorage';
 import { flags } from '@/assets/flags';
 import { useLayoutTheme } from '@/components/ModernTheme';
 import { usePushNotifications } from '@/hooks/usePushNotifications';
@@ -127,13 +128,13 @@ function UserMenu() {
     languages.find(lang => lang.code === i18n.language?.split('-')[0]) ||
     languages[0];
 
-  // Синхронизируем i18n с языком пользователя из БД
+  const profileLanguage = interfaceLanguage(userLang?.code);
+  const sessionToken = session?.token;
   useEffect(() => {
-    if (currentLang?.code && currentLang.code !== i18n.language) {
-      i18n.changeLanguage(currentLang.code);
-      localStorage.setItem('i18nextLng', currentLang.code);
+    if (sessionToken && profileLanguage) {
+      dispatch(setSessionLanguage({ token: sessionToken, code: profileLanguage }));
     }
-  }, [currentLang?.code]);
+  }, [dispatch, profileLanguage, sessionToken]);
 
   useEffect(() => {
     setAvatarSrc(null);
@@ -169,23 +170,22 @@ function UserMenu() {
   };
 
   const handleLanguageChange = async (code: string) => {
-    await i18n.changeLanguage(code);
-    localStorage.setItem('i18nextLng', code);
+    const selectedLang = apiLanguages.find(language => language.code === code);
+    if (!session) return;
+    if (languagesError || !selectedLang) {
+      dispatch(setSessionLanguage({ token: session.token, code }));
+      return;
+    }
 
-    if (!languagesError && session?.user_id?.id) {
-      // Находим язык по коду чтобы получить его id
-      const selectedLang = languages.find(l => l.code === code);
-      if (selectedLang && 'id' in selectedLang) {
-        try {
-          await updateUser({
-            model: 'users',
-            id: session.user_id.id,
-            values: { lang_id: selectedLang.id },
-          });
-        } catch (e) {
-          // Ignore
-        }
-      }
+    try {
+      await updateUser({
+        model: 'users',
+        id: session.user_id.id,
+        values: { lang_id: selectedLang.id },
+      }).unwrap();
+      dispatch(setSessionLanguage({ token: session.token, code }));
+    } catch {
+      // The API error modal reports the rejected change.
     }
   };
 
