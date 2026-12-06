@@ -94,22 +94,31 @@ def destination_sale(api, db, source_id, mapping):
     lead_id = mapping.get("lead_id")
     sale_id = mapping.get("sale_id")
     restore_route = mapping.get("restore_telegram_route") is True
-    if sum((bool(lead_id), bool(sale_id), restore_route)) != 1:
-        raise ValueError("Specify exactly one of lead_id, sale_id and restore_telegram_route")
+    restore_max = mapping.get("restore_max_route") is True
+    if sum((bool(lead_id), bool(sale_id), restore_route, restore_max)) != 1:
+        raise ValueError("Specify one of lead_id, sale_id, restore_telegram_route and restore_max_route")
     snapshot = compile_snapshot(db, source_id, {**mapping, "sale_id": sale_id})
     if sale_id:
         return sale_id
     parts = mapping.get("parts", [])
     if any("price" not in part for part in parts):
         raise ValueError("Supply the Core line price for each scene when preparing a sale")
-    if restore_route:
+    if restore_route or restore_max:
         order, *_ = read_order(db, source_id)
-        if str(order["parent_id"]) != snapshot["external_chat_key"]:
-            raise ValueError("Telegram chat key must match the Core parent account")
-        route = api.post("/moroz-orders/migration/restore-telegram-route", {
-            "channel_id": snapshot["channel_id"], "external_chat_key": snapshot["external_chat_key"],
-        })
-        lead_id = route["lead_id"]
+        parents = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='max_accounts'").fetchone()
+        max_account = db.execute("SELECT external_id FROM max_accounts WHERE parent_id=?",
+                                 (order["parent_id"],)).fetchone() if parents else None
+        route_body = {"channel_id": snapshot["channel_id"], "external_chat_key": snapshot["external_chat_key"]}
+        if restore_max:
+            if not max_account or str(max_account[0]) != mapping.get("external_user_key"):
+                raise ValueError("MAX user key must match the Core account")
+            route_body["external_user_key"] = str(max_account[0])
+            route_path = "restore-max-route"
+        else:
+            if max_account or str(order["parent_id"]) != snapshot["external_chat_key"]:
+                raise ValueError("Telegram chat key must match the Core Telegram account")
+            route_path = "restore-telegram-route"
+        lead_id = api.post(f"/moroz-orders/migration/{route_path}", route_body)["lead_id"]
     result = api.post("/moroz-orders/migration/prepare-sale", {
         "source_id": source_id, "lead_id": lead_id, "channel_id": snapshot["channel_id"],
         "external_chat_key": snapshot["external_chat_key"], "total": snapshot["total"],

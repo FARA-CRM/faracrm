@@ -179,6 +179,21 @@ def main():
     assert stand.post(url, route_body) == route
     assert len(stand.call(f"/chats/{route['chat_id']}/messages")["data"]) == 1
     print("Restored Telegram route without a message, then received the first webhook in the same chat")
+    channel, account, webhook, stamp = make_sale(
+        stand, "max_bot", max_bot, uuid4().hex[:6], [], connector_only=True,
+    )
+    dialog = account + 1000000000
+    body = {"channel_id": channel, "external_chat_key": str(dialog), "external_user_key": str(account)}
+    url = "/moroz-orders/migration/restore-max-route"
+    route = stand.post(url, body)
+    assert stand.post(url, body) == route
+    assert stand.call(f"/chats/{route['chat_id']}/messages")["data"] == []
+    update = max_bot(1, account, stamp, "Синтетическое обращение MAX")
+    update["message"]["recipient"]["chat_id"] = dialog
+    assert stand.post(webhook, update)["ok"]
+    assert stand.post(url, body) == route
+    assert len(stand.call(f"/chats/{route['chat_id']}/messages")["data"]) == 1
+    print("Restored MAX route with distinct chat and user keys")
     with TemporaryDirectory(prefix="moroz-migration-") as directory:
         path = Path(directory) / "core-fixture.sqlite3"
         fixture(path, legacy_ids)

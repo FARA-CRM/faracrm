@@ -68,9 +68,19 @@ class PrepareSale(BaseModel, extra="forbid"):
     parts: list[SalePart] = Field(default_factory=list, max_length=2)
 
 
+TelegramUserKey = Annotated[str, StringConstraints(pattern=r"^[1-9][0-9]{0,15}$")]
+MaxUserKey = Annotated[str, StringConstraints(pattern=r"^[1-9][0-9]{0,18}$")]
+
+
 class RestoreTelegramRoute(BaseModel, extra="forbid"):
     channel_id: PositiveInt
-    external_chat_key: Annotated[str, StringConstraints(pattern=r"^[1-9][0-9]{0,15}$")]
+    external_chat_key: TelegramUserKey
+
+
+class RestoreMaxRoute(BaseModel, extra="forbid"):
+    channel_id: PositiveInt
+    external_chat_key: Annotated[str, StringConstraints(pattern=r"^-?[1-9][0-9]{0,18}$")]
+    external_user_key: MaxUserKey
 
 
 ReleaseReference = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)]
@@ -317,28 +327,36 @@ async def migrate(request, body, apply):
 
 @router_private.post("/restore-telegram-route")
 async def restore_telegram_route(request: Request, body: RestoreTelegramRoute):
+    return await restore_route(request, body.channel_id, "telegram", body.external_chat_key, body.external_chat_key)
+
+
+@router_private.post("/restore-max-route")
+async def restore_max_route(request: Request, body: RestoreMaxRoute):
+    return await restore_route(request, body.channel_id, "max_bot", body.external_chat_key, body.external_user_key)
+
+
+async def restore_route(request, channel_id, kind, key, user_key):
     request.state.session.check_system_admin()
     env = request.app.state.env
     models = env.models
     channel = await models.moroz_channel.sudo().search_one(
-        filter=[("id", "=", body.channel_id)], fields=["connector_id"],
+        filter=[("id", "=", channel_id)], fields=["connector_id"],
     )
     if not channel:
         reject("MOROZ_MIGRATION_CHANNEL_UNKNOWN")
     connector = await models.chat_connector.sudo().search_one(
-        filter=[("id", "=", channel.connector_id.id), ("type", "=", "telegram")],
+        filter=[("id", "=", channel.connector_id.id), ("type", "=", kind)],
         fields=["id", "type", "name", "external_account_id", "contact_type_id", "lead_generation",
                 "lead_distribution", "lead_type", "lead_stage_id", "lead_set_date_deadline", "team_id"],
     )
-    key = body.external_chat_key
-    if not connector or not connector.lead_generation or not connector.contact_type_id or key == str(connector.external_account_id):
+    if not connector or not connector.lead_generation or not connector.contact_type_id or user_key == str(connector.external_account_id):
         reject("MOROZ_MIGRATION_CONNECTOR_UNKNOWN")
 
     async with env.apps.db.get_transaction() as db:
         await db.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
-                         (f"moroz:telegram-route:{connector.id}:{key}",))
+                         (f"moroz:route:{connector.id}:{key}",))
         _, contact, _ = await models.chat_external_account.find_or_create_for_webhook(
-            connector=connector, external_id=key, contact_value=key,
+            connector=connector, external_id=user_key, contact_value=user_key,
         )
         if not contact or not contact.partner_id or contact.user_id:
             reject("MOROZ_MIGRATION_CUSTOMER_MISMATCH")
@@ -357,7 +375,7 @@ async def restore_telegram_route(request: Request, body: RestoreTelegramRoute):
         lead = await models.lead.create_or_get_for_chat(connector=connector, partner=partner)
         if not lead:
             reject("MOROZ_MIGRATION_CHAT_NOT_MATCHED")
-        _, _, chat_id = await resolve_route(models, lead.id, body.channel_id, key)
+        _, _, chat_id = await resolve_route(models, lead.id, channel_id, key)
         return {"lead_id": lead.id, "chat_id": chat_id}
 
 
