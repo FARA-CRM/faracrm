@@ -86,7 +86,6 @@ async def chat_webhook(
             return PlainTextResponse("OK", status_code=HTTP_200_OK)
 
         payload = json.loads(data)
-        logger.info("Chat webhook raw data: %s", payload)
 
     except json.JSONDecodeError as e:
         logger.error("Chat webhook: Invalid JSON: %s", e)

@@ -74,7 +74,7 @@ class TelegramStrategy(ChatStrategyBase):
         payload = {
             "url": connector.webhook_url,
             "allowed_updates": json.dumps(["message"]),
-            "drop_pending_updates": True,
+            "drop_pending_updates": False,
         }
 
         async with httpx.AsyncClient(timeout=self.TIMEOUT) as client:
@@ -103,7 +103,7 @@ class TelegramStrategy(ChatStrategyBase):
         """
         url = self._get_api_url(connector, "deleteWebhook")
 
-        payload = {"drop_pending_updates": True}
+        payload = {"drop_pending_updates": False}
 
         async with httpx.AsyncClient(timeout=self.TIMEOUT) as client:
             response = await client.post(url, data=payload)
