@@ -71,7 +71,7 @@ def catalog(stand, suffix):
     return result, bundle
 
 
-def make_sale(stand, kind, event, suffix, catalog_rows, *, source_id=None, lead_only=False):
+def make_sale(stand, kind, event, suffix, catalog_rows, *, source_id=None, lead_only=False, connector_only=False):
     contact, = stand.search("contact_type", ["id"], name=kind)
     hook = uuid4().hex
     account = 15000000 + 2 * int(suffix, 16) + (kind == "max_bot")
@@ -84,6 +84,8 @@ def make_sale(stand, kind, event, suffix, catalog_rows, *, source_id=None, lead_
     channel = stand.create("moroz_channel", {"name": f"Migration fixture {suffix}", "connector_id": connector, "active": True})
     stamp = int(time.time())
     webhook = f"/chat/webhook/{hook}/{connector}"
+    if connector_only:
+        return channel, account, webhook, stamp
     assert stand.post(webhook, event(1, account, stamp, "Синтетическое обращение"))["ok"]
     lead, = stand.search("leads", ["id"], connector_id=connector)
     if lead_only:
@@ -128,6 +130,18 @@ def main():
     legacy_ids = [uuid4().hex[:10].upper() for _ in range(4)]
     catalog_rows, bundle_id = catalog(stand, suffix)
     night, gift = catalog_rows["night-visit"], catalog_rows["gift-under-tree"]
+    channel, account, webhook, stamp = make_sale(
+        stand, "telegram", telegram, uuid4().hex[:6], [], connector_only=True,
+    )
+    route_body = {"channel_id": channel, "external_chat_key": str(account)}
+    url = "/moroz-orders/migration/restore-telegram-route"
+    route = stand.post(url, route_body)
+    assert stand.post(url, route_body) == route
+    assert stand.call(f"/chats/{route['chat_id']}/messages")["data"] == []
+    assert stand.post(webhook, telegram(1, account, stamp, "Первое синтетическое обращение"))["ok"]
+    assert stand.post(url, route_body) == route
+    assert len(stand.call(f"/chats/{route['chat_id']}/messages")["data"]) == 1
+    print("Restored Telegram route without a message, then received the first webhook in the same chat")
     with TemporaryDirectory(prefix="moroz-migration-") as directory:
         path = Path(directory) / "core-fixture.sqlite3"
         fixture(path, legacy_ids)

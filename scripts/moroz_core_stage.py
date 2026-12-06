@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 from urllib.request import Request, urlopen
 
-from moroz_core_inventory import compile_snapshot, connect
+from moroz_core_inventory import compile_snapshot, connect, read_order
 
 BASE = "http://127.0.0.1:8951/api"
 CHUNK_SIZE = 1024 * 1024
@@ -92,14 +92,23 @@ def asset(api, sale_id, name, info, *, upload):
 def destination_sale(api, db, source_id, mapping):
     lead_id = mapping.get("lead_id")
     sale_id = mapping.get("sale_id")
-    if bool(lead_id) == bool(sale_id):
-        raise ValueError("Specify exactly one of lead_id and sale_id")
+    restore_route = mapping.get("restore_telegram_route") is True
+    if sum((bool(lead_id), bool(sale_id), restore_route)) != 1:
+        raise ValueError("Specify exactly one of lead_id, sale_id and restore_telegram_route")
     snapshot = compile_snapshot(db, source_id, {**mapping, "sale_id": sale_id})
     if sale_id:
         return sale_id
     parts = mapping.get("parts", [])
     if any("price" not in part for part in parts):
         raise ValueError("Supply the Core line price for each scene when preparing a sale")
+    if restore_route:
+        order, *_ = read_order(db, source_id)
+        if str(order["parent_id"]) != snapshot["external_chat_key"]:
+            raise ValueError("Telegram chat key must match the Core parent account")
+        route = api.post("/moroz-orders/migration/restore-telegram-route", {
+            "channel_id": snapshot["channel_id"], "external_chat_key": snapshot["external_chat_key"],
+        })
+        lead_id = route["lead_id"]
     result = api.post("/moroz-orders/migration/prepare-sale", {
         "source_id": source_id, "lead_id": lead_id, "channel_id": snapshot["channel_id"],
         "external_chat_key": snapshot["external_chat_key"], "total": snapshot["total"],
