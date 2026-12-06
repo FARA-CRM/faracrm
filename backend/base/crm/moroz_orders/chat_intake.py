@@ -24,8 +24,8 @@ def is_direct(ctx):
     return False
 
 
-async def available_stories(models, code=None):
-    domain = [("active", "=", True)]
+async def available_stories(models, catalog_key, code=None):
+    domain = [("active", "=", True), ("catalog_key", "=", catalog_key)]
     if code is not None:
         domain.append(("code", "=", code))
     stories = await models.moroz_story.sudo().search(
@@ -42,10 +42,10 @@ async def available_stories(models, code=None):
             yield story, product
 
 
-async def choices(models):
-    lines = [f"/story {story.code} — {story.name}" async for story, _ in available_stories(models)]
+async def choices(models, catalog_key):
+    lines = [f"/story {story.code} — {story.name}" async for story, _ in available_stories(models, catalog_key)]
     bundles = await models.moroz_bundle.sudo().search(
-        filter=[("active", "=", True)], fields=BUNDLE_FIELDS, limit=10,
+        filter=[("active", "=", True), ("catalog_key", "=", catalog_key)], fields=BUNDLE_FIELDS, limit=10,
     )
     lines.extend(f"/bundle {bundle.code} — {bundle.name}" for bundle in bundles if CODE.fullmatch(bundle.code))
     return "Выберите сюжет командой:\n" + "\n".join(lines) if lines else "Доступных сюжетов пока нет."
@@ -75,7 +75,7 @@ async def order_request(ctx, channel, text, db):
                 state="story", channel_id=channel.id, chat_id=ctx.chat_id,
                 external_chat_key=str(ctx.adapter.chat_id),
             ))
-            return await choices(models)
+            return await choices(models, channel.catalog_key)
         if not order.external_chat_key:
             sale = await models.sale.sudo().search_one(
                 filter=[("id", "=", order.sale_id.id), ("partner_id", "=", ctx.author_partner_id)],
@@ -87,7 +87,7 @@ async def order_request(ctx, channel, text, db):
                 orders(external_chat_key=str(ctx.adapter.chat_id)), fields=["external_chat_key"],
             )
         if order.state == "story":
-            return await choices(models)
+            return await choices(models, channel.catalog_key)
         if order.state == "payment" and order.qr_state == "sent":
             return "Чек уже принят, оператор его проверит." if order.receipt_id else payment_instructions(order.qr_amount)
         if order.bundle_id and order.active_scene_id and order.state in ("materials", "production"):
@@ -142,18 +142,18 @@ async def order_request(ctx, channel, text, db):
             return "Сюжет уже выбран. Для изменения напишите в приёмную."
         parts = text.split()
         if len(parts) != 2 or not CODE.fullmatch(parts[1]):
-            return await choices(models)
-        return await start_bundle(ctx, order, parts[1])
+            return await choices(models, channel.catalog_key)
+        return await start_bundle(ctx, order, parts[1], channel.catalog_key)
 
     if text.startswith("/story"):
         if order.state != "story":
             return "Сюжет уже выбран. Для изменения напишите в приёмную."
         parts = text.split()
         if len(parts) != 2 or not CODE.fullmatch(parts[1]):
-            return await choices(models)
-        match = await anext(available_stories(models, code=parts[1]), None)
+            return await choices(models, channel.catalog_key)
+        match = await anext(available_stories(models, channel.catalog_key, code=parts[1]), None)
         if not match:
-            return await choices(models)
+            return await choices(models, channel.catalog_key)
         story, product = match
         sale = await models.sale.sudo().search_one(filter=[("id", "=", order.sale_id.id)], fields=["id", "company_id"])
         if product.company_id and (not sale.company_id or sale.company_id.id != product.company_id.id):
@@ -237,7 +237,7 @@ async def handle_incoming(ctx):
     models = ctx.env.models
     channel = await models.moroz_channel.sudo().search_one(
         filter=[("connector_id", "=", ctx.connector.id), ("active", "=", True)],
-        fields=["id", "funnel_id"],
+        fields=["id", "funnel_id", "catalog_key"],
     )
     if not channel:
         return

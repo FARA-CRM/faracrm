@@ -67,6 +67,8 @@ class MorozOrder(AuditMixin, DotModel):
 class MorozStory(AuditMixin, DotModel):
     __table__ = "moroz_story"
 
+    catalog_key: str | None = Char(max_length=32, index=True)
+
     id: int = Integer(primary_key=True)
     code: str = Char(max_length=32, required=True, unique=True)
     name: str = Char(max_length=100, required=True)
@@ -92,6 +94,8 @@ class MorozStoryExample(AuditMixin, DotModel):
 
 class MorozChannel(AuditMixin, DotModel):
     __table__ = "moroz_channel"
+
+    catalog_key: str | None = Char(max_length=32, index=True)
 
     id: int = Integer(primary_key=True)
     name: str = Char(max_length=100, required=True)
@@ -143,6 +147,8 @@ class MorozVariant(AuditMixin, DotModel):
 
 class MorozBundle(AuditMixin, DotModel):
     __table__ = "moroz_bundle"
+
+    catalog_key: str | None = Char(max_length=32, index=True)
 
     id: int = Integer(primary_key=True)
     name: str = Char(max_length=100, required=True)

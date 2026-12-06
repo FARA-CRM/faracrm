@@ -27,10 +27,10 @@ def scenario_prompt(scene, story_name):
     return f"Сцена {scene.position} из 2: {story_name}. Пришлите фото JPG или PNG, затем /done."
 
 
-async def start_bundle(ctx, order, code):
+async def start_bundle(ctx, order, code, catalog_key):
     models = ctx.env.models
     bundle = await models.moroz_bundle.sudo().search_one(
-        filter=[("code", "=", code), ("active", "=", True)], fields=BUNDLE_FIELDS,
+        filter=[("code", "=", code), ("active", "=", True), ("catalog_key", "=", catalog_key)], fields=BUNDLE_FIELDS,
     )
     if (not bundle or bundle.first_story_id.id == bundle.second_story_id.id
             or bundle.first_price <= 0 or bundle.second_price <= 0):
@@ -42,7 +42,7 @@ async def start_bundle(ctx, order, code):
     for story_id, price in ((bundle.first_story_id.id, bundle.first_price),
                             (bundle.second_story_id.id, bundle.second_price)):
         story = await models.moroz_story.sudo().search_one(
-            filter=[("id", "=", story_id), ("active", "=", True)], fields=["id", "name", "product_id"],
+            filter=[("id", "=", story_id), ("active", "=", True), ("catalog_key", "=", catalog_key)], fields=["id", "name", "product_id"],
         )
         product = await models.product.sudo().search_one(
             filter=[("id", "=", story.product_id.id), ("active", "=", True), ("type", "=", "service")],
