@@ -218,7 +218,14 @@ def main():
             assert preview["order_id"] is None and preview["blockers"] == ["receipt_missing"]
             expect_error(409, lambda: stand.post("/moroz-orders/migration/stage", without_receipt))
             expect_error(404, lambda: stand.call(f"/moroz-orders/by-sale/{sale}"))
-            verified_stage(stand, payload, [])
+            stale = {**payload, "receipt_id": None, "receipt_expected": False, "qr_sent": False}
+            verified_stage(stand, stale, [])
+            refresh = f"/moroz-orders/migration/by-sale/{sale}/refresh-payment"
+            evidence = {"source_id": legacy_ids[0], "amount": 700, "receipt_id": proof}
+            expect_error(409, lambda: stand.post(refresh, {**evidence, "amount": 701}))
+            fresh = stand.post(refresh, evidence)
+            assert fresh["state"] == "payment" and fresh["qr_state"] == "sent" and fresh["receipt_id"] == proof
+            assert stand.post(refresh, evidence) == fresh
             command = f"/moroz-orders/by-sale/{sale}/commands"
             proof_confirmation = {"type": "confirm_payment", "amount": 700, "reference": "fixture-cutover-" + suffix}
             expect_error(409, lambda: stand.post(command, proof_confirmation))

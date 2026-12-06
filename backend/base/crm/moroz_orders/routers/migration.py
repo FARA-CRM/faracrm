@@ -75,6 +75,12 @@ class RestoreTelegramRoute(BaseModel, extra="forbid"):
 ReleaseReference = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)]
 
 
+class RefreshPayment(BaseModel, extra="forbid"):
+    source_id: CoreId
+    amount: Annotated[Decimal, Field(gt=0, max_digits=16, decimal_places=2)]
+    receipt_id: PositiveInt
+
+
 class RequestRelease(BaseModel, extra="forbid"):
     cutover_reference: ReleaseReference
     stopped_provider_reference: ReleaseReference | None = None
@@ -405,6 +411,36 @@ async def preview(request: Request, body: MigrationOrder):
 @router_private.post("/stage")
 async def stage(request: Request, body: MigrationOrder):
     return await migrate(request, body, True)
+
+
+@router_private.post("/by-sale/{sale_id}/refresh-payment")
+async def refresh_payment(request: Request, sale_id: PositiveInt, body: RefreshPayment):
+    request.state.session.check_system_admin()
+    env = request.app.state.env
+    models = env.models
+    async with env.apps.db.get_transaction() as db:
+        await db.execute("SELECT id FROM sales WHERE id=%s FOR UPDATE", (sale_id,))
+        sale = await with_sale(env, sale_id)
+        orders = models.moroz_order
+        order = await orders.sudo().search_one(
+            filter=[("sale_id", "=", sale.id), ("intake_key", "=", f"legacy:core:{body.source_id}")],
+            fields=["id", "state", "migration_fingerprint", "qr_state", "qr_amount", "qr_attachment_id", "receipt_id"],
+        )
+        if not order or not order.migration_fingerprint:
+            raise HTTPException(404, "MOROZ_MIGRATION_ORDER_NOT_FOUND")
+        if order.state != "payment" or sale.amount_paid or sale.amount_total != body.amount:
+            reject("MOROZ_MIGRATION_PAYMENT_MISMATCH")
+        if (order.qr_state not in ("idle", "sent") or order.qr_attachment_id
+                or (order.qr_state == "sent" and order.qr_amount != body.amount)
+                or (order.receipt_id and order.receipt_id.id != body.receipt_id)):
+            reject("MOROZ_MIGRATION_PAYMENT_CONFLICT")
+        await private_attachment(models, sale.id, body.receipt_id, RECEIPT_TYPES)
+        if not order.receipt_id or order.qr_state != "sent":
+            await order.sudo().update(orders(
+                qr_state="sent", qr_amount=body.amount, receipt_id=body.receipt_id, receipt_pending=False,
+                update_user_id=request.state.session.user_id.id,
+            ), fields=["qr_state", "qr_amount", "receipt_id", "receipt_pending", "update_user_id"])
+        return {"sale_id": sale.id, "receipt_id": body.receipt_id, "qr_state": "sent", "state": "payment"}
 
 
 @router_private.post("/by-sale/{sale_id}/release")
