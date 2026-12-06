@@ -303,7 +303,7 @@ def main():
                 else:
                     raise AssertionError("Expected unverified payment to block sale creation")
             reference = f"fixture-bank/{legacy_ids[3]}"
-            mapping["payment_reconciliation"] = {"amount": 700, "reference": reference}
+            mapping["archive_unreconciled"] = True
             assert not stand.search("sales", ["id"], lead_id=lead)
             try:
                 stage(stand, db, legacy_ids[3], {**mapping, "final_file": "missing.mp4"}, render_dir)
@@ -331,15 +331,24 @@ def main():
             sale = staged["sale_id"]
             chat = stand.call(f"/records/sales/{sale}/partner_chat")["chat_id"]
             before = len(stand.call(f"/chats/{chat}/messages")["data"])
-            assert staged["hold"] and not staged["blockers"]
-            order, = stand.search("moroz_order", ["payment_reference"], sale_id=sale)
-            assert order["payment_reference"] == f"legacy-evidence:{reference}"
+            assert staged["hold"] and staged["blockers"] == ["payment_unreconciled"]
             paid, = stand.search("sales", ["amount_paid"], id=sale)
-            assert float(paid["amount_paid"]) == 700
+            assert not float(paid["amount_paid"])
+            release = f"/moroz-orders/migration/by-sale/{sale}/release"
+            expect_error(409, lambda: stand.post(release, {"cutover_reference": "isolated rehearsal"}))
             assert stage(stand, db, legacy_ids[3], mapping, render_dir) == staged
             assert {row["id"] for row in stand.search("sales", ["id"], lead_id=lead)} == {sale, active["sale_id"]}
             files = stand.search("attachments", ["id"], res_model="sales", res_id=sale, public=False)
             assert len(files) == 4, files
+            reconcile = f"/moroz-orders/migration/by-sale/{sale}/reconcile-archived-payment"
+            evidence = {"source_id": legacy_ids[3], "amount": 700, "reference": reference}
+            expect_error(409, lambda: stand.post(reconcile, {**evidence, "amount": 699}))
+            marked = stand.post(reconcile, evidence)
+            assert marked["reconciled"] and stand.post(reconcile, evidence) == marked
+            order, = stand.search("moroz_order", ["payment_reference"], sale_id=sale)
+            assert order["payment_reference"] == f"legacy-evidence:{reference}"
+            paid, = stand.search("sales", ["amount_paid"], id=sale)
+            assert float(paid["amount_paid"]) == 700
             assert stand.post(f"/moroz-orders/migration/by-sale/{sale}/release", {"cutover_reference": "isolated rehearsal"})["hold"] is False
             assert stand.post(f"/moroz-orders/by-sale/{sale}/deliver", {})["delivery_state"] == "sent"
             assert stand.post(f"/moroz-orders/by-sale/{sale}/deliver-circle", {})["circle_state"] == "sent"

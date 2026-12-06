@@ -104,7 +104,12 @@ def compile_snapshot(connection, source_id, mapping):
     """IDs in mapping name existing FARA records, never paths or file bodies."""
     info = summarize(connection, source_id)
     reconciliation = mapping.get("payment_reconciliation")
-    if "payment_unreconciled" in info["blockers"]:
+    if mapping.get("archive_unreconciled") is True:
+        if (reconciliation is not None or info["state"] != "delivered" or info["paid"] is not None
+                or "payment_unreconciled" not in info["blockers"]):
+            raise ValueError("Unreconciled archive requires a delivered order with an unknown paid amount")
+        info["paid"] = 0
+    elif "payment_unreconciled" in info["blockers"]:
         if not isinstance(reconciliation, dict):
             raise ValueError("Resolve legacy payment evidence before staging this snapshot")
         reference = reconciliation.get("reference")

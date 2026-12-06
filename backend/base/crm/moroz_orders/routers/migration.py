@@ -17,6 +17,7 @@ router_private = APIRouter(
 )
 Money = Annotated[Decimal, Field(ge=0, max_digits=16, decimal_places=2)]
 ExternalKey = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
+EvidenceId = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$")]
 CoreId = Annotated[str, StringConstraints(pattern=r"^[A-F0-9]{10}$")]
 OrderState = Literal["story", "materials", "payment", "paid", "production", "ready", "delivered"]
 Delivery = Literal["idle", "sent", "uncertain"]
@@ -40,7 +41,7 @@ class MigrationOrder(BaseModel, extra="forbid"):
     state: OrderState
     total: Money
     paid: Money = Decimal(0)
-    payment_evidence: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$")] | None = None
+    payment_evidence: EvidenceId | None = None
     qr_sent: bool = False
     receipt_expected: bool = False
     receipt_id: PositiveInt | None = None
@@ -73,6 +74,12 @@ class RestoreTelegramRoute(BaseModel, extra="forbid"):
 
 
 ReleaseReference = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)]
+
+
+class ReconcileArchivedPayment(BaseModel, extra="forbid"):
+    source_id: CoreId
+    amount: Annotated[Decimal, Field(gt=0, max_digits=16, decimal_places=2)]
+    reference: EvidenceId
 
 
 class RefreshPayment(BaseModel, extra="forbid"):
@@ -151,7 +158,10 @@ async def verify_snapshot(models, body, sale):
     if sale.amount_total != body.total or sale.amount_paid not in (0, body.paid):
         reject("MOROZ_MIGRATION_AMOUNT_MISMATCH")
     paid_states = {"paid", "production", "ready", "delivered"}
-    if body.state in paid_states:
+    if "payment_unreconciled" in body.blockers:
+        if body.state != "delivered" or body.total <= 0 or body.paid or body.payment_evidence:
+            reject("MOROZ_MIGRATION_PAYMENT_MISMATCH")
+    elif body.state in paid_states:
         if body.total <= 0 or body.paid != body.total:
             reject("MOROZ_MIGRATION_PAYMENT_MISMATCH")
     elif body.paid or body.payment_evidence:
@@ -411,6 +421,43 @@ async def preview(request: Request, body: MigrationOrder):
 @router_private.post("/stage")
 async def stage(request: Request, body: MigrationOrder):
     return await migrate(request, body, True)
+
+
+@router_private.post("/by-sale/{sale_id}/reconcile-archived-payment")
+async def reconcile_archived_payment(request: Request, sale_id: PositiveInt, body: ReconcileArchivedPayment):
+    request.state.session.check_system_admin()
+    env = request.app.state.env
+    models = env.models
+    reference = f"legacy-evidence:{body.reference}"
+    async with env.apps.db.get_transaction() as db:
+        await db.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (reference,))
+        await db.execute("SELECT id FROM sales WHERE id=%s FOR UPDATE", (sale_id,))
+        sale = await with_sale(env, sale_id)
+        orders = models.moroz_order
+        order = await orders.sudo().search_one(
+            filter=[("sale_id", "=", sale.id), ("intake_key", "=", f"legacy:core:{body.source_id}")],
+            fields=["id", "state", "migration_fingerprint", "migration_hold", "migration_blockers", "payment_reference"],
+        )
+        if not order or not order.migration_fingerprint:
+            raise HTTPException(404, "MOROZ_MIGRATION_ORDER_NOT_FOUND")
+        if order.state != "delivered" or sale.amount_total != body.amount:
+            reject("MOROZ_MIGRATION_PAYMENT_MISMATCH")
+        blockers = json.loads(order.migration_blockers or "[]")
+        if "payment_unreconciled" not in blockers:
+            if order.payment_reference == reference and sale.amount_paid == body.amount:
+                return {"sale_id": sale.id, "reconciled": True}
+            reject("MOROZ_MIGRATION_PAYMENT_CONFLICT")
+        if not order.migration_hold or order.payment_reference or sale.amount_paid:
+            reject("MOROZ_MIGRATION_PAYMENT_CONFLICT")
+        if await orders.sudo().search_one(filter=[("payment_reference", "=", reference)], fields=["id"]):
+            reject("MOROZ_MIGRATION_PAYMENT_ALREADY_USED")
+        await sale.update(models.sale(amount_paid=body.amount), fields=["amount_paid"])
+        blockers.remove("payment_unreconciled")
+        await order.sudo().update(orders(
+            payment_reference=reference, migration_blockers=json.dumps(blockers),
+            update_user_id=request.state.session.user_id.id,
+        ), fields=["payment_reference", "migration_blockers", "update_user_id"])
+        return {"sale_id": sale.id, "reconciled": True}
 
 
 @router_private.post("/by-sale/{sale_id}/refresh-payment")
