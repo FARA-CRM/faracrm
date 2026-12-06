@@ -33,3 +33,19 @@ for (const [width, height] of [[360, 800], [768, 1024], [991, 800], [992, 800], 
     }
   });
 }
+
+test('dashboard renders the overdue task count from the CRM API', async ({ page }) => {
+  const countResponse = page.waitForResponse(response =>
+    response.url().endsWith('/auto/tasks/search') &&
+    response.request().postDataJSON()?.filter?.some(
+      ([field, operator]: [string, string]) => field === 'stage_id' && operator === 'in',
+    ),
+  );
+  await page.goto('/dashboard');
+  const response = await countResponse;
+  expect(response.ok()).toBe(true);
+  const { total } = await response.json();
+  expect(typeof total).toBe('number');
+  const card = page.getByRole('link', { name: /Просроченные задачи|Overdue tasks/i });
+  await expect(card).toContainText(String(total));
+});

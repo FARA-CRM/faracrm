@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Card, Group, ScrollArea, SimpleGrid, Stack, Text, Title } from '@mantine/core';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -21,6 +22,27 @@ function Count({ model, title, filter = [] }: {
 }) {
   const { data } = useSearchCountQuery({ model, filter });
   return <Metric path={`/${model}`} title={title} value={data ?? '—'} />;
+}
+
+function OverdueTasks({ title }: { title: string }) {
+  const { data: stages } = useSearchQuery({
+    model: 'task_stage',
+    fields: ['id'],
+    filter: [['is_closed', '=', false]],
+    limit: 1000,
+  });
+  const stageIds = stages?.data.map(stage => stage.id) ?? [];
+  const allStagesLoaded = stages != null && stageIds.length === stages.total;
+  const [cutoff] = useState(() => new Date().toISOString());
+  const { data } = useSearchCountQuery(
+    { model: 'tasks', filter: [['date_deadline', '<', cutoff], ['stage_id', 'in', stageIds]] },
+    { skip: !allStagesLoaded || stageIds.length === 0 },
+  );
+
+  return (
+    <Metric path="/tasks" title={title}
+      value={allStagesLoaded && stageIds.length === 0 ? 0 : data ?? '—'} />
+  );
 }
 
 function ChatCount({ title }: { title: string }) {
@@ -64,8 +86,7 @@ export default function Dashboard({ paths }: { paths: string[] }) {
           {available('chat') && <ChatCount title={ru ? 'Непрочитанные чаты (до 100 диалогов)' : 'Unread chats (up to 100)'} />}
           {available('leads') && <Count model="leads" title={ru ? 'Лиды без ответственного' : 'Unassigned leads'} filter={[[ 'user_id', '=', null ]]} />}
           {available('sales') && <Count model="sales" title={ru ? 'Заказы' : 'Orders'} />}
-          {available('tasks') && <Count model="tasks" title={ru ? 'Просроченные задачи' : 'Overdue tasks'}
-            filter={[[ 'date_deadline', '<', new Date().toISOString().slice(0, 10) ], [ 'stage_id.is_closed', '=', false ]]} />}
+          {available('tasks') && <OverdueTasks title={ru ? 'Просроченные задачи' : 'Overdue tasks'} />}
           {available('marketing_publication') && (
             <Count model="marketing_publication" title={ru ? 'Запланированные публикации' : 'Scheduled posts'}
               filter={[[ 'state', '=', 'planned' ]]} />
