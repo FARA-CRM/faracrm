@@ -2,10 +2,12 @@ import { useEffect, useMemo, useState } from 'react';
 import { AppShell, Badge, Box, Flex, Group, NavLink, ScrollArea, ActionIcon, Menu, Tooltip, Stack, Divider, Button } from '@mantine/core';
 import { Link, useLocation } from 'react-router-dom';
 import { useMediaQuery } from '@mantine/hooks';
-import { IconHome, IconLayoutSidebar, IconChevronLeft, IconCheck } from '@tabler/icons-react';
+import { IconHome, IconLayoutSidebar, IconChevronLeft, IconCheck, IconPencil } from '@tabler/icons-react';
 
 import FaraRouters from '@/route/Routers';
 import Logo from '@/components/Logo';
+import { NavigationOrderModal } from '@/components/NavigationOrderModal';
+import { useNavigationPreferences } from '@/hooks/useNavigationPreferences';
 import UserMenu from '@/components/UserMenu';
 import {
   AppVersionBanner,
@@ -48,6 +50,7 @@ export function ModernLayout() {
   const [sidebar, setSidebar] = useState(() => localStorage.getItem('fara.sidebar.mode') ?? 'wide');
   const [width, setWidth] = useState(() => Number(localStorage.getItem('fara.sidebar.width')) || 200);
   const [resizing, setResizing] = useState(false);
+  const [sidebarEditorOpen, setSidebarEditorOpen] = useState(false);
   const resize = (value: number) => setWidth(Math.min(320, Math.max(160, value)));
   useEffect(() => {
     localStorage.setItem('fara.sidebar.mode', sidebar);
@@ -111,6 +114,10 @@ export function ModernLayout() {
     ) ?? [];
     return { group, links, to: group.to ?? links[0] };
   });
+  const sidebarLinks = new Map(appLinks.filter(app => app.to).map(app => [app.group.id, app]));
+  const sidebarPrefs = useNavigationPreferences('fara-app-sidebar-order', [...sidebarLinks.keys()]);
+  const appLabel = (group: MenuGroup) =>
+    group.labelKey ? t(group.labelKey, { defaultValue: group.label }) : group.label;
   const matches = (to: string) => {
     const path = to.split('?')[0];
     return location.pathname === path || location.pathname.startsWith(path + '/');
@@ -250,9 +257,10 @@ export function ModernLayout() {
                         label={sidebar === 'icons' ? undefined : homeLabel}
                         leftSection={<IconHome size={20} />} active={matches('/dashboard')} />
                     </Tooltip>
-                    {appLinks.map(({ group, to }) => {
+                    {sidebarPrefs.order.filter(id => !sidebarPrefs.hidden.includes(id)).map(id => {
+                      const { group, to } = sidebarLinks.get(id)!;
                       if (!to) return null;
-                      const label = group.labelKey ? t(group.labelKey, { defaultValue: group.label }) : group.label;
+                      const label = appLabel(group);
                       return (
                         <Tooltip key={group.id} label={label} position="right" disabled={sidebar !== 'icons'}>
                           <NavLink component={Link} to={to} aria-label={label}
@@ -280,6 +288,12 @@ export function ModernLayout() {
                         )}
                       </Menu.Target>
                       <Menu.Dropdown>
+                        {sidebarLinks.size > 0 && (
+                          <Menu.Item leftSection={<IconPencil size={16} />}
+                            onClick={() => setSidebarEditorOpen(true)}>
+                            {ru ? 'Изменить приложения' : 'Edit applications'}
+                          </Menu.Item>
+                        )}
                         <Menu.Item leftSection={sidebar === 'wide' ? <IconCheck size={16} /> : undefined}
                           onClick={() => setSidebar('wide')}>{ru ? 'Показать полностью' : 'Expand'}</Menu.Item>
                         <Menu.Item leftSection={sidebar === 'icons' ? <IconCheck size={16} /> : undefined}
@@ -335,6 +349,22 @@ export function ModernLayout() {
         <AppShell.Aside ref={setLayoutAsideNode} withBorder={!!asideWidth} />
 
       </AppShell>
+      {sidebarEditorOpen && (
+        <NavigationOrderModal
+          title={ru ? 'Приложения в боковом меню' : 'Sidebar applications'}
+          hint={ru ? 'Перетащите приложения и скройте ненужные.' : 'Drag applications into order and hide any you do not need.'}
+          items={sidebarPrefs.order.map(id => {
+            const { group } = sidebarLinks.get(id)!;
+            return { id, label: appLabel(group), icon: <group.Icon size={18} /> };
+          })}
+          hidden={sidebarPrefs.hidden}
+          onClose={() => setSidebarEditorOpen(false)}
+          onSave={(order, hidden) => {
+            sidebarPrefs.savePreferences(order, hidden);
+            setSidebarEditorOpen(false);
+          }}
+        />
+      )}
       <CallWidget />
       {/* Карточка разговора телефонии — прилетает по WS на любом экране. */}
       <IncomingCallCard />
