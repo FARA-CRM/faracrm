@@ -190,7 +190,10 @@ def stage_batch(api, db, mappings, root):
                     detail = json.load(exc).get("detail")
                 except ValueError:
                     detail = None
-            results[source_id] = {"error": detail if isinstance(detail, str) else f"HTTP {exc.code}"}
+            if isinstance(detail, dict) and detail.get("code") == "MOROZ_MIGRATION_ASSETS_REQUIRED":
+                results[source_id] = {"error": detail["code"], "missing": detail["missing"]}
+            else:
+                results[source_id] = {"error": detail if isinstance(detail, str) else f"HTTP {exc.code}"}
         except FileNotFoundError:
             results[source_id] = {"error": "Source file is missing"}
         except (ValueError, KeyError) as exc:

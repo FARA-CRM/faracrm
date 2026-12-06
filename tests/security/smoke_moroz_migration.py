@@ -171,6 +171,11 @@ def main():
             expect_error(409, lambda: stand.post("/moroz-orders/migration/preview", {**payload, "total": 701}))
             expect_error(409, lambda: stand.post("/moroz-orders/migration/preview", {**payload, "external_chat_key": "missing"}))
             before = len(stand.call(f"/chats/{chat}/messages")["data"])
+            without_receipt = {**payload, "receipt_id": None}
+            preview = stand.post("/moroz-orders/migration/preview", without_receipt)
+            assert preview["order_id"] is None and preview["blockers"] == ["receipt_missing"]
+            expect_error(409, lambda: stand.post("/moroz-orders/migration/stage", without_receipt))
+            expect_error(404, lambda: stand.call(f"/moroz-orders/by-sale/{sale}"))
             verified_stage(stand, payload, [])
             command = f"/moroz-orders/by-sale/{sale}/commands"
             proof_confirmation = {"type": "confirm_payment", "amount": 700, "reference": "fixture-cutover-" + suffix}

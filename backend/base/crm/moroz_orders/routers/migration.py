@@ -168,6 +168,8 @@ async def verify_snapshot(models, body, sale):
     blockers = set(body.blockers)
     if body.state in ("ready", "delivered") and not body.final_id:
         blockers.add("final_missing")
+    if body.circle_delivery == "sent" and not body.circle_id:
+        blockers.add("circle_missing")
     if body.receipt_expected and not body.receipt_id:
         blockers.add("receipt_missing")
     if "uncertain" in (body.delivery, body.circle_delivery):
@@ -255,6 +257,9 @@ async def migrate(request, body, apply):
         blockers = await verify_snapshot(models, body, sale)
         if not apply:
             return response(body, blockers)
+        missing = [blocker for blocker in blockers if blocker.endswith("_missing")]
+        if missing:
+            raise HTTPException(409, detail={"code": "MOROZ_MIGRATION_ASSETS_REQUIRED", "missing": missing})
         if sale.amount_paid != body.paid:
             await sale.update(models.sale(amount_paid=body.paid), fields=["amount_paid"])
         order_id = await orders.sudo().create(payload=orders(
