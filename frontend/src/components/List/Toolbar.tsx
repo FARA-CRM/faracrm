@@ -2,6 +2,7 @@ import { useState, useRef } from 'react';
 import { Flex, Group, Loader, Text, ThemeIcon, Button } from '@mantine/core';
 import { IconCheck, IconX, IconArrowBackUp } from '@tabler/icons-react';
 import { Actions } from './Actions';
+import type { SelectionAction } from './Actions';
 import { NewButton } from './NewButton';
 import { FaraRecord, GetListField } from '@/services/api/crudTypes';
 
@@ -13,6 +14,7 @@ export const Toolbar = <RecordType extends FaraRecord>({
   fields,
   massActions,
   readOnly,
+  selectionActions,
   extraActions,
   onClearSelection,
   onExportSelected,
@@ -23,6 +25,7 @@ export const Toolbar = <RecordType extends FaraRecord>({
   fields?: GetListField[];
   massActions?: boolean;
   readOnly?: boolean;
+  selectionActions?: SelectionAction[];
   extraActions?: React.ReactNode;
   onClearSelection?: () => void;
   /** Экспорт выбранных строк в Excel (пункт меню Actions). */
@@ -130,6 +133,7 @@ export const Toolbar = <RecordType extends FaraRecord>({
               selectedIds={selectedRecords}
               fields={fields}
               massActions={massActions}
+              selectionActions={selectionActions}
               onClearSelection={onClearSelection}
               onExport={onExportSelected}
               onDeleteStart={handleDeleteStart}
