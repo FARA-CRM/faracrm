@@ -53,4 +53,23 @@ if __name__ == "__main__":
     assert {(item["state"], item["direction"]) for item in results} == {("sent", "to_parent"), ("sent", "to_child")}
     assert len(results) == 2
     assert sum("Тестовый ответ" in item["body"] for item in stand.call(f"/chats/{child_chat}/messages")["data"]) == 1
-    print("Approved family: one letter and one explicit reply delivered through the two synthetic Telegram connectors.")
+    photo = telegram(4, int(child["external_key"]), child_stamp, photo=True)
+    photo["message"]["caption"] = "Тестовое фото"
+    assert stand.post(child_webhook, photo)["ok"] and stand.post(child_webhook, photo)["ok"]
+    target, = [message for message in stand.call(f"/chats/{parent_chat}/messages")["data"]
+               if "Тестовое фото" in message["body"]]
+    image, = target["attachments"]
+    assert image["mimetype"] == "image/png" and not target["send_failed"]
+    note = telegram(4, int(parent["external_key"]), parent_stamp)
+    note["message"]["video_note"] = {"file_id": "letter-note", "length": 128, "duration": 1}
+    note["message"]["reply_to_message"] = {"message_id": int(link["external_id"])}
+    assert stand.post(parent_webhook, note)["ok"] and stand.post(parent_webhook, note)["ok"]
+    results = stand.search("moroz_letter_delivery", ["target_message_id", "state", "direction"], family_id=staged["id"])
+    assert len(results) == 4 and all(item["state"] == "sent" for item in results), results
+    child_notes = [message for message in stand.call(f"/chats/{child_chat}/messages")["data"]
+                   if message["author"]["type"] == "user" and any(a["mimetype"] == "video/mp4" for a in message["attachments"])]
+    assert len(child_notes) == 1 and not child_notes[0]["send_failed"]
+    video, = child_notes[0]["attachments"]
+    stored, = stand.search("attachments", ["public"], id=video["id"])
+    assert not stored["public"]
+    print("Approved family: text, photo and video note delivered once through synthetic Telegram connectors.")

@@ -1,4 +1,4 @@
-"""Relay a child's text letter or an explicit guardian reply through FARA."""
+"""Relay a child's letter or an explicit guardian reply through FARA."""
 
 from fastapi import HTTPException
 
@@ -40,13 +40,38 @@ def identity(family, side):
                                external_key=getattr(family, f"{side}_external_key"))
 
 
+async def letter_media(ctx, kind):
+    if len(ctx.attachments_payload) != 1:
+        return None
+    source = await ctx.env.models.attachment.sudo().search_one(
+        filter=[("id", "=", ctx.attachments_payload[0]["id"]), ("res_model", "=", "chat_message"),
+                ("res_id", "=", ctx.message.id), ("public", "=", False)],
+        fields=["size", "name", "mimetype", "storage_id", "storage_file_id", "storage_file_url", "storage_parent_id",
+                "res_model", "res_id"],
+    )
+    if not source or not source.size or not 0 < source.size <= 20 * 1024 * 1024:
+        return None
+    data = await source.sudo().read_content()
+    if not data or len(data) > 20 * 1024 * 1024:
+        return None
+    if kind == "video_note":
+        return ("letter-video-note.mp4", "video/mp4", data) if data[4:8] == b"ftyp" else None
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "letter-photo.png", "image/png", data
+    if data.startswith(b"\xff\xd8\xff"):
+        return "letter-photo.jpg", "image/jpeg", data
+    return None
+
+
 async def route_letter(ctx):
     if ctx.strategy.strategy_type != "telegram" or not ctx.author_partner_id:
         return
     raw = ctx.adapter.raw.get("message", {})
     sender, chat = raw.get("from", {}), raw.get("chat", {})
-    text = raw.get("text", "").strip()
-    if chat.get("type") != "private" or chat.get("id") != sender.get("id") or not text or text.startswith("/"):
+    text = (raw.get("text") or raw.get("caption") or "").strip()
+    kind = "video_note" if raw.get("video_note") else "photo" if raw.get("photo") else None
+    if (chat.get("type") != "private" or chat.get("id") != sender.get("id")
+            or text.startswith("/") or not (text or kind) or (ctx.attachments_payload and not kind)):
         return
     reply_to = raw.get("reply_to_message", {}).get("message_id")
     models = ctx.env.models
@@ -76,21 +101,41 @@ async def route_letter(ctx):
         )
         if not connector:
             return
+        media = await letter_media(ctx, kind) if kind else None
+        if kind and not media:
+            return
         prefix = ("Письмо ребёнка. Чтобы ответить, ответьте на это сообщение.\n\n"
                   if direction == "to_parent" else "Ответ от взрослого.\n\n")
-        body = prefix + text if len((prefix + text).encode("utf-16-le")) // 2 <= 4096 else text
+        limit = 1024 if kind == "photo" else 4096
+        body = prefix + text if len((prefix + text).encode("utf-16-le")) // 2 <= limit else text
         outgoing = await messages.post_message(
             chat_id=target["chat_id"], connector_id=connector.id, author_user_id=SYSTEM_USER_ID, body=body,
         )
+        attachment = None
+        if media:
+            name, mime, content = media
+            attachment = models.attachment(
+                name=name, mimetype=mime, content=content, public=False,
+                res_model="chat_message", res_id=outgoing.id,
+            )
+            attachment.id = await models.attachment.sudo().create(payload=attachment)
         delivery_id = await deliveries.create(payload=models.moroz_letter_delivery(
             family_id=family.id, source_message_id=ctx.message.id, target_message_id=outgoing.id,
             direction=direction, state="sending",
         ))
     state = "uncertain"
     try:
-        external_id, _ = await connector.strategy.sudo().chat_send_message(
-            connector, connector.outbox_account_id, body, chat_id=target_identity.external_key,
-        )
+        strategy = connector.strategy.sudo()
+        if kind == "video_note":
+            external_id = await strategy.chat_send_video_note(connector, target_identity.external_key, attachment, length=None)
+        elif kind == "photo":
+            external_id, _ = await strategy.chat_send_message_binary(
+                connector, connector.outbox_account_id, target_identity.external_key, attachment, caption=body,
+            )
+        else:
+            external_id, _ = await strategy.chat_send_message(
+                connector, connector.outbox_account_id, body, chat_id=target_identity.external_key,
+            )
         if external_id:
             async with ctx.env.apps.db.get_transaction():
                 await models.chat_external_message.sudo().create_link(

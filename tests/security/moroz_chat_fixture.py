@@ -4,12 +4,23 @@ import itertools
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
+from functools import lru_cache
+from subprocess import check_output
 
 from PIL import Image
 
 sequence = itertools.count(10000)
 image = BytesIO()
 Image.new("RGB", (320, 320), "#d8edf8").save(image, format="PNG")
+
+
+@lru_cache(maxsize=1)
+def square_video():
+    return check_output([
+        "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=white:s=128x128:d=1",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "frag_keyframe+empty_moov",
+        "-f", "mp4", "pipe:1",
+    ])
 
 
 class Provider(BaseHTTPRequestHandler):
@@ -22,6 +33,10 @@ class Provider(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        if self.path.startswith("/file/") and self.path.endswith("/letter-note.mp4"):
+            return self.answer(square_video(), "video/mp4")
+        if "getFile" in self.path and "file_id=letter-note" in self.path:
+            return self.answer({"ok": True, "result": {"file_path": "letter-note.mp4"}})
         if self.path.startswith("/chats/"):
             dialog = int(self.path.rsplit("/", 1)[-1])
             return self.answer({"chat_id": dialog, "type": "dialog", "status": "active",
@@ -35,7 +50,12 @@ class Provider(BaseHTTPRequestHandler):
         self.answer({"user_id": 90002, "name": "Moroz fixture"})
 
     def do_POST(self):
-        self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        request = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        if self.path.endswith("/sendVideo") and b"letter-video-note.mp4" in request:
+            self.send_response(400)
+            self.end_headers()
+            self.wfile.write(b'{"ok":false}')
+            return
         counter = next(sequence)
         if "getFile" in self.path:
             return self.answer({"ok": True, "result": {"file_path": "material.png"}})

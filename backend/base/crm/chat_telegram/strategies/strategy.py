@@ -211,6 +211,8 @@ class TelegramStrategy(ChatStrategyBase):
         chat_id: str,
         attachment: "Attachment",
         recipients_ids: list | None = None,
+        *,
+        caption: str | None = None,
     ) -> Tuple[str, str]:
         """
         Отправить изображение, видео или документ в Telegram.
@@ -251,6 +253,8 @@ class TelegramStrategy(ChatStrategyBase):
             file_field: (file_name, file_content, mimetype),
         }
         data = {"chat_id": str(chat_id)}
+        if caption:
+            data["caption"] = caption
 
         async with httpx.AsyncClient(timeout=self.TIMEOUT) as client:
             response = await client.post(url, data=data, files=files)
@@ -272,14 +276,19 @@ class TelegramStrategy(ChatStrategyBase):
 
             return message_id, str(chat_id)
 
-    async def chat_send_video_note(self, connector, chat_id: str, attachment: "Attachment") -> str:
+    async def chat_send_video_note(
+        self, connector, chat_id: str, attachment: "Attachment", *, length: int | None = 640,
+    ) -> str:
         """Send an already prepared square MP4 as a Telegram video note."""
         if not chat_id or not attachment.content:
             raise ValueError("Video note requires a chat and file")
+        fields = {"chat_id": str(chat_id)}
+        if length is not None:
+            fields["length"] = str(length)
         async with httpx.AsyncClient(timeout=self.TIMEOUT) as client:
             response = await client.post(
                 self._get_api_url(connector, "sendVideoNote"),
-                data={"chat_id": str(chat_id), "length": "640"},
+                data=fields,
                 files={"video_note": (attachment.name, attachment.content, "video/mp4")},
             )
             response.raise_for_status()
