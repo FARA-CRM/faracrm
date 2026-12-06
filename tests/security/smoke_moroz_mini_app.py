@@ -1,6 +1,7 @@
 """Exercise the Mini App order list with synthetic connector identities on 8951."""
 
 import argparse
+from base64 import b64encode
 from hashlib import sha256
 import hmac
 import json
@@ -26,11 +27,8 @@ def seed(stand):
         order, = stand.search("moroz_order", ["sale_id"], channel_id=channel)
         story_record, = stand.search("moroz_story", ["code"], id=story["story"])
         assert stand.post(webhook, event(2, user, stamp, f"/story {story_record['code']}"))["ok"]
-        assert stand.post(webhook, event(3, user, stamp, photo=True))["ok"]
-        assert stand.post(webhook, event(4, user, stamp, "/done"))["ok"]
         draft_sale = order["sale_id"]["id"]
         qr = upload(stand, draft_sale, "test-qr.png", "image/png", qr_sample())
-        assert stand.post(f"/moroz-orders/by-sale/{draft_sale}/payment-qr", {"attachment_id": qr})["qr_state"] == "sent"
         connector, = stand.search("moroz_channel", ["connector_id"], id=channel)
         lead, = stand.search("leads", ["id"], connector_id=connector["connector_id"]["id"])
         sale = stand.post(f"/leads/{lead['id']}/create_sale", {})["sale_id"]
@@ -46,7 +44,7 @@ def seed(stand):
             "parts": [{"story_id": story["story"]}],
         })
         config[platform] = {"channel_id": channel, "user": user, "sale_id": order["sale_id"]["id"],
-                            "delivered_sale": sale, "legacy_id": legacy_id, "key_hex": token_hex(32)}
+                            "delivered_sale": sale, "legacy_id": legacy_id, "qr_id": qr, "key_hex": token_hex(32)}
     return config
 
 
@@ -66,6 +64,20 @@ def verify(config):
         orders = guest.post(ROUTE, data)["orders"]
         assert {item["id"] for item in orders} == {str(slot["sale_id"]), slot["legacy_id"]}, orders
         draft = {**data, "id": str(slot["sale_id"])}
+        operator = Stand()
+        encoded = b64encode(qr_sample()).decode()
+        material = {**draft, "action": "input", "file": encoded}
+        done = {**draft, "action": "materials_done"}
+        expect_error(409, lambda: guest.post(ROUTE, done))
+        expect_error(404, lambda: guest.post(ROUTE, {**material, "init_data": sign(key, slot["user"] + 1)}))
+        assert not guest.post(ROUTE, material)["order"]["materials_ready"]
+        assert not guest.post(ROUTE, material)["order"]["materials_ready"]
+        saved = operator.search("attachments", ["id"], res_model="sales", res_id=slot["sale_id"], public=False)
+        assert len(saved) == 2, saved
+        assert guest.post(ROUTE, done)["order"]["materials_ready"]
+        assert guest.post(ROUTE, done)["order"]["materials_ready"]
+        qr_route = f"/moroz-orders/by-sale/{slot['sale_id']}/payment-qr"
+        assert operator.post(qr_route, {"attachment_id": slot["qr_id"]})["qr_state"] == "sent"
         assert guest.post(ROUTE, {**draft, "action": "detail"})["order"]["qr"]
         qr = {**draft, "action": "media", "kind": "qr"}
         with guest.opener.open(Request(BASE + ROUTE, data=json.dumps(qr).encode(),
@@ -73,6 +85,13 @@ def verify(config):
             assert result.headers.get_content_type() == "image/png"
             assert result.read() == qr_sample()
         expect_error(404, lambda: guest.post(ROUTE, {**qr, "init_data": sign(key, slot["user"] + 1)}))
+        proof = {**draft, "action": "proof", "file": encoded}
+        after = guest.post(ROUTE, proof)["order"]
+        assert after["proof"] and not after["paid"] and not after["qr"]
+        assert guest.post(ROUTE, proof)["order"] == after
+        saved = operator.search("attachments", ["id"], res_model="sales", res_id=slot["sale_id"], public=False)
+        assert len(saved) == 3, saved
+        expect_error(404, lambda: guest.post(ROUTE, qr))
         detail = {**data, "action": "detail", "id": slot["legacy_id"]}
         order = guest.post(ROUTE, detail)["order"]
         assert order["paid"]
@@ -81,7 +100,6 @@ def verify(config):
             assert not order["ready"]
             expect_error(404, lambda: guest.post(ROUTE, media))
         expect_error(404, lambda: guest.post(ROUTE, {**detail, "init_data": sign(key, slot["user"] + 1)}))
-        operator = Stand()
         operator.post(f"/moroz-orders/migration/by-sale/{slot['delivered_sale']}/release",
                       {"cutover_reference": "Mini App fixture"})
         assert guest.post(ROUTE, detail)["order"]["ready"]
@@ -97,7 +115,7 @@ def verify(config):
         other = "max" if platform == "telegram" else "telegram"
         expect_error(401, lambda: guest.post(ROUTE, {**data, "platform": other}))
         expect_error(422, lambda: guest.post(ROUTE, {**data, "action": "start"}))
-        print(f"{platform}: owned detail and private video verified, cross-user access denied")
+        print(f"{platform}: private photo, QR, receipt and video verified")
 
 
 if __name__ == "__main__":
