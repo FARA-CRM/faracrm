@@ -9,6 +9,7 @@ import os
 from time import time
 from typing import Annotated, Literal
 from urllib.parse import parse_qsl
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
@@ -16,8 +17,8 @@ from pydantic import BaseModel, StringConstraints, model_validator
 
 from backend.base.crm.auth_token.app import AuthTokenApp
 
-from ..bundles import scene_for
-from ..chat_intake import ORDER_FIELDS
+from ..bundles import scene_for, start_bundle
+from ..chat_intake import ACTIVE, ORDER_FIELDS, available_stories, select_story
 from ..delivery import FILE_FIELDS, MAX_DELIVERY
 from ..media import MAX_IMAGE, load_private_file, picture_info, receipt_info
 
@@ -37,15 +38,18 @@ WRITE_ACTIONS = {"input", "materials_done", "proof"}
 class Launch(BaseModel, extra="forbid"):
     platform: Literal["telegram", "max"]
     init_data: Annotated[str, StringConstraints(min_length=1, max_length=16000)]
-    action: Literal["list", "detail", "media", "input", "materials_done", "proof"] = "list"
+    action: Literal["list", "detail", "media", "start", "input", "materials_done", "proof"] = "list"
     id: Annotated[str, StringConstraints(pattern=r"^(?:[1-9][0-9]{0,18}|[A-F0-9]{10})$")] | None = None
     kind: Literal["video", "qr"] | None = None
+    story: Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9-]{0,31}$")] | None = None
     file: Annotated[str, StringConstraints(min_length=1, max_length=((MAX_IMAGE + 2) // 3) * 4)] | None = None
 
     @model_validator(mode="after")
     def require_target(self):
-        if self.action != "list" and self.id is None:
-            raise ValueError("An order ID is required")
+        if (self.action not in ("list", "start")) != (self.id is not None):
+            raise ValueError("An order ID is required only for an existing order")
+        if (self.action == "start") != (self.story is not None):
+            raise ValueError("A new order requires a story")
         if (self.action == "media") != (self.kind is not None):
             raise ValueError("A media request requires a kind")
         if (self.action in ("input", "proof")) != (self.file is not None):
@@ -126,45 +130,109 @@ async def order_media(models, row, kind, ready, qr):
     raise HTTPException(404, "MOROZ_MINI_APP_MEDIA_NOT_FOUND")
 
 
+# An established private messenger route is the link between a signed user and a sale.
+OWNED_ROUTE = """
+    SELECT ch.id AS channel_id, ch.funnel_id, ch.catalog_key, connector.id AS connector_id,
+           person.partner_id, link.chat_id, link.external_id
+    FROM moroz_channel AS ch
+    JOIN chat_connector AS connector ON connector.id=ch.connector_id
+    JOIN chat_external_account AS account ON account.connector_id=connector.id
+    JOIN contact AS person ON person.id=account.contact_id
+    JOIN chat_member AS member ON member.partner_id=person.partner_id AND member.is_active
+    JOIN chat_external_chat AS link ON link.chat_id=member.chat_id AND link.connector_id=connector.id
+    WHERE ch.id=%s AND ch.active AND connector.type=%s AND connector.active
+      AND account.active AND account.external_id=%s AND person.user_id IS NULL
+      AND (connector.type <> 'telegram' OR link.external_id=account.external_id)
+      AND (SELECT count(*) FROM chat_external_chat AS other_link
+           WHERE other_link.chat_id=link.chat_id AND other_link.connector_id=connector.id)=1
+      AND (SELECT count(*) FROM chat_member AS other_member
+           WHERE other_member.chat_id=link.chat_id AND other_member.is_active AND other_member.partner_id IS NOT NULL)=1
+      AND NOT EXISTS (
+          SELECT 1 FROM chat_external_account AS other
+          JOIN contact AS other_person ON other_person.id=other.contact_id
+          WHERE other.connector_id=connector.id AND other.active AND other.id<>account.id
+            AND other_person.partner_id=person.partner_id
+      )
+"""
+
+
 async def owned_orders(db, channel, kind, user, order_key):
-    return await db.execute("""
+    return await db.execute(f"""
+        WITH routes AS ({OWNED_ROUTE})
         SELECT o.id, o.chat_id, o.sale_id, o.intake_key, o.state, o.migration_hold, o.receipt_id, o.materials_ready,
                o.bundle_id, o.result_id, o.qr_attachment_id, o.qr_state, o.qr_amount,
                sale.amount_total, sale.amount_paid, story.code AS story_code,
                COALESCE(b.name, story.name, 'Новый заказ') AS story
-        FROM moroz_channel AS ch
-        JOIN chat_connector AS connector ON connector.id=ch.connector_id
-        JOIN chat_external_account AS account ON account.connector_id=connector.id
-        JOIN contact AS person ON person.id=account.contact_id
-        JOIN sales AS sale ON sale.partner_id=person.partner_id
-        JOIN moroz_order AS o ON o.sale_id=sale.id AND o.channel_id=ch.id
+        FROM routes
+        JOIN sales AS sale ON sale.partner_id=routes.partner_id
+        JOIN moroz_order AS o ON o.sale_id=sale.id AND o.channel_id=routes.channel_id AND o.chat_id=routes.chat_id
         LEFT JOIN moroz_story AS story ON story.id=o.story_id
         LEFT JOIN moroz_bundle AS b ON b.id=o.bundle_id
-        WHERE ch.id=%s AND ch.active AND connector.type=%s AND connector.active
-          AND account.active AND account.external_id=%s AND person.user_id IS NULL AND sale.active
-          AND (%s <> 'telegram' OR o.external_chat_key=account.external_id)
-          AND EXISTS (
-              SELECT 1 FROM chat_external_chat AS link
-              WHERE link.chat_id=o.chat_id AND link.connector_id=connector.id
-                AND link.external_id=o.external_chat_key
-          )
-          AND (SELECT count(*) FROM chat_external_chat AS link
-               WHERE link.chat_id=o.chat_id AND link.connector_id=connector.id)=1
-          AND (SELECT count(*) FROM chat_member AS member
-               WHERE member.chat_id=o.chat_id AND member.is_active AND member.partner_id IS NOT NULL)=1
-          AND EXISTS (SELECT 1 FROM chat_member AS member
-                      WHERE member.chat_id=o.chat_id AND member.is_active AND member.partner_id=person.partner_id)
-          AND NOT EXISTS (
-              SELECT 1 FROM chat_external_account AS other
-              JOIN contact AS other_person ON other_person.id=other.contact_id
-              WHERE other.connector_id=connector.id AND other.active AND other.id<>account.id
-                AND other_person.partner_id=person.partner_id
-          )
+        WHERE sale.active AND o.external_chat_key=routes.external_id
           AND (%s::text IS NULL OR CASE WHEN left(o.intake_key, 12) = 'legacy:core:'
                 THEN substring(o.intake_key FROM 13) ELSE o.sale_id::text END = %s)
         ORDER BY o.update_datetime DESC NULLS LAST, o.id DESC
         LIMIT 50
-    """, (channel, kind, user, kind, order_key, order_key))
+    """, (channel, kind, user, order_key, order_key))
+
+
+async def start_order(env, db, channel, kind, user, code):
+    route_query = f"{OWNED_ROUTE} LIMIT 2"
+    routes = await db.execute(route_query, (channel, kind, user))
+    if len(routes) != 1:
+        raise HTTPException(409, "MOROZ_MINI_APP_OPEN_BOT_CHAT")
+    route = routes[0]
+    await db.execute("SELECT pg_advisory_xact_lock(%s, %s)", (84152, route["chat_id"]))
+    if await db.execute(route_query, (channel, kind, user)) != routes:
+        raise HTTPException(409, "MOROZ_MINI_APP_CHAT_CHANGED")
+
+    models = env.models
+    orders = models.moroz_order.sudo()
+    order = await orders.search_one(
+        filter=[("channel_id", "=", channel), ("chat_id", "=", route["chat_id"]), ("state", "in", list(ACTIVE))],
+        fields=ORDER_FIELDS,
+    )
+    if order and (order.migration_hold or order.state != "story"):
+        if code == "bundle" and not order.bundle_id:
+            raise HTTPException(409, "MOROZ_MINI_APP_ACTIVE_ORDER")
+        return order.sale_id.id
+
+    bundle = None
+    match = None
+    if code == "bundle":
+        packages = await models.moroz_bundle.sudo().search(
+            filter=[("active", "=", True), ("catalog_key", "=", route["catalog_key"])],
+            fields=["code"], limit=2,
+        )
+        if len(packages) == 1:
+            bundle = packages[0]
+    else:
+        match = await anext(available_stories(models, route["catalog_key"], code=code), None)
+    if not (bundle or match):
+        raise HTTPException(404, "MOROZ_MINI_APP_STORY_UNAVAILABLE")
+
+    if not order:
+        lead = await models.lead.sudo().search_one(
+            filter=[("active", "=", True), ("partner_id", "=", route["partner_id"]),
+                    ("connector_id", "=", route["connector_id"])],
+            fields=["id", "name", "partner_id", "user_id", "company_id", "notes"], sort="id", order="DESC",
+        )
+        if not lead:
+            raise HTTPException(409, "MOROZ_MINI_APP_OPEN_BOT_CHAT")
+        sale_id = await lead.sudo().create_sale(funnel_id=route["funnel_id"])
+        order_id = await orders.create(payload=models.moroz_order(
+            sale_id=sale_id, intake_key=f"mini:{uuid4().hex}", state="story", channel_id=channel,
+            chat_id=route["chat_id"], external_chat_key=route["external_id"],
+        ))
+        order = models.moroz_order(id=order_id, sale_id=models.sale(id=sale_id))
+    if bundle:
+        await start_bundle(models, order, bundle.code, route["catalog_key"])
+        selected = await orders.search_one(filter=[("id", "=", order.id)], fields=["bundle_id"])
+        if not selected or not selected.bundle_id:
+            raise HTTPException(409, "MOROZ_MINI_APP_STORY_UNAVAILABLE")
+    elif not await select_story(models, order, *match):
+        raise HTTPException(409, "MOROZ_MINI_APP_STORY_UNAVAILABLE")
+    return order.sale_id.id
 
 
 def attachment_content(body):
@@ -255,7 +323,14 @@ async def mini_app_orders(request: Request, body: Launch):
     data, media = attachment_content(body)
     order_key = body.id if body.action != "list" else None
     async with env.apps.db.get_transaction() as db:
-        rows = await owned_orders(db, channel, kind, user, order_key)
+        if body.action == "start":
+            sale_id = await start_order(env, db, channel, kind, user, body.story)
+            candidates = await owned_orders(db, channel, kind, user, None)
+            rows = [row for row in candidates if row["sale_id"] == sale_id]
+            if len(rows) != 1:
+                raise HTTPException(409, "MOROZ_MINI_APP_CHAT_CHANGED")
+        else:
+            rows = await owned_orders(db, channel, kind, user, order_key)
         if body.action in WRITE_ACTIONS and len(rows) == 1:
             row = rows[0]
             await db.execute("SELECT pg_advisory_xact_lock(%s, %s)", (84152, row["chat_id"]))

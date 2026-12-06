@@ -104,6 +104,21 @@ async def choices(models, catalog_key):
     return "Выберите сюжет командой:\n" + "\n".join(lines) if lines else "Доступных сюжетов пока нет."
 
 
+async def select_story(models, order, story, product):
+    sale = await models.sale.sudo().search_one(
+        filter=[("id", "=", order.sale_id.id)], fields=["id", "company_id"],
+    )
+    if product.company_id and (not sale.company_id or sale.company_id.id != product.company_id.id):
+        return False
+    line = models.sale_line
+    await line.sudo().create(payload=line(
+        sale_id=sale.id, product_id=product.id, product_uom_id=product.uom_id.id,
+        product_uom_qty=1, price_unit=product.list_price,
+    ))
+    await order.sudo().update(models.moroz_order(state="materials", story_id=story.id), fields=["state", "story_id"])
+    return True
+
+
 async def order_request(ctx, channel, text, db):
     models = ctx.env.models
     orders = models.moroz_order
@@ -202,7 +217,7 @@ async def order_request(ctx, channel, text, db):
         parts = text.split()
         if len(parts) != 2 or not CODE.fullmatch(parts[1]):
             return await choices(models, channel.catalog_key)
-        return await start_bundle(ctx, order, parts[1], channel.catalog_key)
+        return await start_bundle(models, order, parts[1], channel.catalog_key)
 
     if text.startswith("/story"):
         if order.state != "story":
@@ -214,15 +229,8 @@ async def order_request(ctx, channel, text, db):
         if not match:
             return await choices(models, channel.catalog_key)
         story, product = match
-        sale = await models.sale.sudo().search_one(filter=[("id", "=", order.sale_id.id)], fields=["id", "company_id"])
-        if product.company_id and (not sale.company_id or sale.company_id.id != product.company_id.id):
+        if not await select_story(models, order, story, product):
             return "Сюжет сейчас недоступен. Выберите другой."
-        line = models.sale_line
-        await line.sudo().create(payload=line(
-            sale_id=sale.id, product_id=product.id, product_uom_id=product.uom_id.id,
-            product_uom_qty=1, price_unit=product.list_price,
-        ))
-        await order.sudo().update(orders(state="materials", story_id=story.id), fields=["state", "story_id"])
         examples = await story_examples(models, story.id)
         links = [f"{item.name}: {item.public_url}" for item in examples if public_link(item.public_url)]
         if any(item.attachment_id for item in examples):

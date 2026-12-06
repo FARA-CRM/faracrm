@@ -19,16 +19,18 @@ ROUTE = "/moroz-orders/mini-app"
 
 def seed(stand):
     config = {}
-    stories, _ = catalog(stand, token_hex(3))
+    scope = "mini-test-" + token_hex(3)
+    stories, bundle = catalog(stand, token_hex(3))
     story = stories["night-visit"]
+    for entry in stories.values():
+        stand.call(f"/auto/moroz_story/{entry['story']}", {"catalog_key": scope}, method="PUT")
+    stand.call(f"/auto/moroz_bundle/{bundle}", {"catalog_key": scope}, method="PUT")
+    story_record, = stand.search("moroz_story", ["code"], id=story["story"])
     for platform, kind, event in (("telegram", "telegram", telegram), ("max", "max_bot", max_bot)):
         channel, user, webhook, stamp = make_sale(stand, kind, event, token_hex(3), [], connector_only=True)
-        assert stand.post(webhook, event(1, user, stamp, "/video"))["ok"]
-        order, = stand.search("moroz_order", ["sale_id"], channel_id=channel)
-        story_record, = stand.search("moroz_story", ["code"], id=story["story"])
-        assert stand.post(webhook, event(2, user, stamp, f"/story {story_record['code']}"))["ok"]
-        draft_sale = order["sale_id"]["id"]
-        qr = upload(stand, draft_sale, "test-qr.png", "image/png", qr_sample())
+        stand.call(f"/auto/moroz_channel/{channel}", {"catalog_key": scope}, method="PUT")
+        assert stand.post(webhook, event(1, user, stamp, "Синтетическое обращение"))["ok"]
+        assert not stand.search("moroz_order", ["id"], channel_id=channel)
         connector, = stand.search("moroz_channel", ["connector_id"], id=channel)
         lead, = stand.search("leads", ["id"], connector_id=connector["connector_id"]["id"])
         sale = stand.post(f"/leads/{lead['id']}/create_sale", {})["sale_id"]
@@ -43,8 +45,8 @@ def seed(stand):
             "state": "delivered", "total": 700, "paid": 700, "delivery": "sent", "final_id": clip,
             "parts": [{"story_id": story["story"]}],
         })
-        config[platform] = {"channel_id": channel, "user": user, "sale_id": order["sale_id"]["id"],
-                            "delivered_sale": sale, "legacy_id": legacy_id, "qr_id": qr, "key_hex": token_hex(32)}
+        config[platform] = {"channel_id": channel, "user": user, "story": "bundle" if platform == "max" else story_record["code"],
+                            "delivered_sale": sale, "legacy_id": legacy_id, "key_hex": token_hex(32)}
     return config
 
 
@@ -61,10 +63,22 @@ def verify(config):
     for platform, slot in config.items():
         key = slot["key_hex"]
         data = {"platform": platform, "init_data": sign(key, slot["user"])}
-        orders = guest.post(ROUTE, data)["orders"]
-        assert {item["id"] for item in orders} == {str(slot["sale_id"]), slot["legacy_id"]}, orders
-        draft = {**data, "id": str(slot["sale_id"])}
         operator = Stand()
+        start = {**data, "action": "start", "story": slot["story"]}
+        expect_error(409, lambda: guest.post(ROUTE, {**start, "init_data": sign(key, slot["user"] + 1)}))
+        expect_error(404, lambda: guest.post(ROUTE, {**start, "story": "unknown-story"}))
+        assert len(operator.search("moroz_order", ["id"], channel_id=slot["channel_id"])) == 1
+        opened = guest.post(ROUTE, start)["order"]
+        draft_sale = int(opened["id"])
+        assert opened["stage"] == "photo"
+        assert opened["price"] == (1000 if platform == "max" else 700)
+        assert bool(opened["bundle_id"]) == (platform == "max")
+        assert guest.post(ROUTE, start)["order"] == opened
+        assert len(operator.search("moroz_order", ["id"], channel_id=slot["channel_id"])) == 2
+        orders = guest.post(ROUTE, data)["orders"]
+        assert {item["id"] for item in orders} == {str(draft_sale), slot["legacy_id"]}, orders
+        qr_attachment = upload(operator, draft_sale, "test-qr.png", "image/png", qr_sample())
+        draft = {**data, "id": str(draft_sale)}
         encoded = b64encode(qr_sample()).decode()
         material = {**draft, "action": "input", "file": encoded}
         done = {**draft, "action": "materials_done"}
@@ -72,12 +86,12 @@ def verify(config):
         expect_error(404, lambda: guest.post(ROUTE, {**material, "init_data": sign(key, slot["user"] + 1)}))
         assert not guest.post(ROUTE, material)["order"]["materials_ready"]
         assert not guest.post(ROUTE, material)["order"]["materials_ready"]
-        saved = operator.search("attachments", ["id"], res_model="sales", res_id=slot["sale_id"], public=False)
+        saved = operator.search("attachments", ["id"], res_model="sales", res_id=draft_sale, public=False)
         assert len(saved) == 2, saved
         assert guest.post(ROUTE, done)["order"]["materials_ready"]
         assert guest.post(ROUTE, done)["order"]["materials_ready"]
-        qr_route = f"/moroz-orders/by-sale/{slot['sale_id']}/payment-qr"
-        assert operator.post(qr_route, {"attachment_id": slot["qr_id"]})["qr_state"] == "sent"
+        qr_route = f"/moroz-orders/by-sale/{draft_sale}/payment-qr"
+        assert operator.post(qr_route, {"attachment_id": qr_attachment})["qr_state"] == "sent"
         assert guest.post(ROUTE, {**draft, "action": "detail"})["order"]["qr"]
         qr = {**draft, "action": "media", "kind": "qr"}
         with guest.opener.open(Request(BASE + ROUTE, data=json.dumps(qr).encode(),
@@ -89,7 +103,7 @@ def verify(config):
         after = guest.post(ROUTE, proof)["order"]
         assert after["proof"] and not after["paid"] and not after["qr"]
         assert guest.post(ROUTE, proof)["order"] == after
-        saved = operator.search("attachments", ["id"], res_model="sales", res_id=slot["sale_id"], public=False)
+        saved = operator.search("attachments", ["id"], res_model="sales", res_id=draft_sale, public=False)
         assert len(saved) == 3, saved
         expect_error(404, lambda: guest.post(ROUTE, qr))
         detail = {**data, "action": "detail", "id": slot["legacy_id"]}

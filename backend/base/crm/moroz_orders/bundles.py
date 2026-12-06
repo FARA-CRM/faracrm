@@ -27,8 +27,7 @@ def scenario_prompt(scene, story_name):
     return f"Сцена {scene.position} из 2: {story_name}. Пришлите фото JPG или PNG, затем /done."
 
 
-async def start_bundle(ctx, order, code, catalog_key):
-    models = ctx.env.models
+async def start_bundle(models, order, code, catalog_key):
     bundle = await models.moroz_bundle.sudo().search_one(
         filter=[("code", "=", code), ("active", "=", True), ("catalog_key", "=", catalog_key)], fields=BUNDLE_FIELDS,
     )
