@@ -10,6 +10,7 @@
     "noResults": "No matches",
     "sourceSummary": "Record to merge — {{name}}.",
     "summary": "Contacts: {{contacts}}. Messages: {{messages}}. Orders: {{orders}}.",
+    "duplicateContacts": "Matching contacts to consolidate: {{count}}",
     "leadOrders": "Orders: {{orders}}",
     "keepLeads": "Leads stay separate by default. For the same inquiry, choose a primary lead and mark its duplicates.",
     "primaryLead": "Primary lead",
@@ -28,7 +29,6 @@
       "OTHER_CHAT_PARTICIPANTS": "One chat has other customers.",
       "DIFFERENT_CHAT_ACCESS": "Chat members or permissions differ.",
       "SAME_CONNECTOR_TWICE": "Both chats use the same connector.",
-      "DUPLICATE_CONTACT": "Check the duplicate contact before merging.",
       "PREVIEW_CHANGED": "The data changed. Run the preview again.",
       "INVALID_PRIMARY_LEAD": "Choose the primary lead and duplicates from the list.",
       "MERGE_CONFLICT": "A record is busy or contains conflicting data. Run the preview again."

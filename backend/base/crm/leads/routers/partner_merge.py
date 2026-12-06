@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 
 from backend.base.crm.auth_token.app import AuthTokenApp
+from backend.base.crm.partners.models.contact import Contact
 from backend.base.crm.leads.lead_merge import (
     MERGE_CONFLICT_STATES,
     PositiveId,
@@ -96,10 +97,20 @@ async def inspect_pair(db, pair: Pair) -> dict:
     if len({r["connector_id"] for r in links}) != len(links):
         conflict("SAME_CONNECTOR_TWICE")
     contacts = await db.execute("""
-        SELECT id, partner_id, contact_type_id, value FROM contact WHERE partner_id=ANY(%s) AND active ORDER BY id
-    """, (ids,))
-    if len({(c["contact_type_id"], c["value"]) for c in contacts}) != len(contacts):
-        conflict("DUPLICATE_CONTACT")
+        SELECT id, partner_id, contact_type_id, value, is_primary
+        FROM contact WHERE partner_id=ANY(%s) AND active
+        ORDER BY partner_id <> %s, id
+    """, (ids, pair.target_id))
+    kept_contacts: dict[tuple[int, str], int] = {}
+    contact_merges: list[tuple[int, int]] = []
+    for contact in contacts:
+        value = Contact._canonicalize(contact["value"] or "")
+        if not value:
+            continue
+        key = (contact["contact_type_id"], value)
+        kept_id = kept_contacts.setdefault(key, contact["id"])
+        if kept_id != contact["id"]:
+            contact_merges.append((contact["id"], kept_id))
     leads = await db.execute("""
         SELECT l.id, l.name, l.active, l.partner_id, l.merged_into_id, s.name AS stage
         FROM leads AS l LEFT JOIN lead_stage AS s ON s.id=l.stage_id WHERE l.partner_id=ANY(%s)
@@ -117,7 +128,8 @@ async def inspect_pair(db, pair: Pair) -> dict:
         "revision": hashlib.sha256(json.dumps(snapshot, sort_keys=True, default=str).encode()).hexdigest(),
         "partners": [{"id": p["id"], "name": p["name"]} for p in partners],
         "channels": sorted({r["type"] for r in links}),
-        "contacts": len(contacts),
+        "contacts": len(contacts) - len(contact_merges),
+        "contact_merges": contact_merges,
         "messages": sum(r["count"] for r in messages),
         "leads": [l for l in leads if l["active"] and not l["merged_into_id"]],
         "orders": orders,
@@ -134,7 +146,9 @@ async def preview(request: Request, pair: Pair):
     await env.models.partner.get(pair.source_id)
     async with env.apps.db.get_transaction() as db:
         await db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-        return await inspect_pair(db, pair)
+        plan = await inspect_pair(db, pair)
+        plan["duplicate_contacts"] = len(plan.pop("contact_merges"))
+        return plan
 
 
 @router_private.post("")
@@ -148,7 +162,8 @@ async def merge(request: Request, body: MergeRequest):
         async with env.apps.db.get_transaction() as db:
             await db.execute("SET LOCAL lock_timeout = '4s'")
             await db.execute("""
-                LOCK TABLE attachments, call, chat, chat_connector, chat_external_chat, chat_member,
+                LOCK TABLE attachments, call, chat, chat_connector, chat_external_account,
+                    chat_external_chat, chat_member,
                     chat_message, contact, contract, leads, partners, project_member, sales
                 IN SHARE ROW EXCLUSIVE MODE
             """)
@@ -182,8 +197,34 @@ async def merge(request: Request, body: MergeRequest):
                 await db.execute("UPDATE chat_member SET partner_id=%s WHERE partner_id=%s AND chat_id=%s",
                                  (target, source, source_chat))
 
+            archived_contacts = []
+            for duplicate_contact, kept_contact in plan["contact_merges"]:
+                await db.execute("""
+                    UPDATE chat_external_account SET contact_id=%s
+                    WHERE contact_id=%s
+                """, (kept_contact, duplicate_contact))
+                await db.execute("""
+                    UPDATE contact AS kept
+                    SET is_primary=kept.is_primary OR duplicate.is_primary,
+                        update_user_id=%s, update_datetime=now()
+                    FROM contact AS duplicate
+                    WHERE kept.id=%s AND duplicate.id=%s AND duplicate.is_primary
+                """, (actor, kept_contact, duplicate_contact))
+                archived_contacts.append(duplicate_contact)
+            if archived_contacts:
+                await db.execute("""
+                    UPDATE contact SET active=false, update_user_id=%s,
+                        update_datetime=now()
+                    WHERE id=ANY(%s)
+                """, (actor, archived_contacts))
+            await db.execute("""
+                UPDATE contact SET partner_id=%s
+                WHERE partner_id=%s AND NOT (id=ANY(%s))
+            """, (target, source, archived_contacts))
+
+
             for table, field in (
-                ("contact", "partner_id"), ("leads", "partner_id"), ("sales", "partner_id"),
+                ("leads", "partner_id"), ("sales", "partner_id"),
                 ("call", "partner_id"), ("contract", "partner_id"), ("project_member", "partner_id"),
                 ("chat_message", "author_partner_id"),
             ):

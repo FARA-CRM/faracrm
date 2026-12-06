@@ -27,10 +27,12 @@ for (const mergeLeads of [false, true]) {
     const { sale_id: saleId } = await order.json();
 
     const chatIds: number[] = [];
+    let telegramConnectorId = 0;
     for (const [partner, type] of [[target, 'telegram'], [source, 'max_bot']] as const) {
       const connector = await api.createRecord(adminSession, 'chat_connector', {
         name: `CRM ${suffix} ${type}`, type, category: 'messenger',
       });
+      if (type === 'telegram') telegramConnectorId = connector.id;
       const response = await api.request(adminSession, 'POST', '/chats', {
         name: `Chat ${suffix} ${type}`, chat_type: 'group', partner_ids: [partner.id], user_ids: [],
       });
@@ -54,6 +56,42 @@ for (const mergeLeads of [false, true]) {
       partner_id: source.id,
     });
 
+    const matchedContacts = [];
+    let linkedAccountId: number | undefined;
+    if (mergeLeads) {
+      const types = await api.searchRecords(adminSession, 'contact_type', {
+        fields: ['id', 'name'], filter: [['name', 'in', ['phone', 'telegram']]],
+      });
+      const localNumber = '23' + String(parseInt(suffix, 16)).slice(-5).padStart(5, '0');
+      for (const [type, targetValue, sourceValue] of [
+        ['phone', '+1202' + localNumber, '+1 (202) ' + localNumber.slice(0, 3) + '-' + localNumber.slice(3)],
+        ['telegram', '@merge_' + suffix, '@MERGE_' + suffix.toUpperCase()],
+      ]) {
+        const contactType = types.data.find(row => row.name === type);
+        expect(contactType).toBeDefined();
+        const fields = { name: type, contact_type_id: contactType!.id };
+        // Model a pre-existing duplicate without changing the server's default policy.
+        const archived = await api.createRecord(adminSession, 'contact', {
+          ...fields, value: sourceValue, partner_id: source.id, is_primary: true, active: false,
+        });
+        const kept = await api.createRecord(adminSession, 'contact', {
+          ...fields, value: targetValue, partner_id: target.id,
+        });
+        const activate = await api.request(
+          adminSession, 'PUT', '/auto/contact/' + archived.id, { active: true },
+        );
+        expect(activate.ok).toBe(true);
+        matchedContacts.push({ kept, archived, typeId: contactType!.id });
+        if (type === 'telegram') {
+          const account = await api.createRecord(adminSession, 'chat_external_account', {
+            external_id: 'merge-' + suffix, connector_id: telegramConnectorId, contact_id: archived.id,
+          });
+          linkedAccountId = account.id;
+        }
+      }
+    }
+
+
     const forbidden = await api.request(user2Session, 'POST', '/partners/merge/preview', {
       target_id: target.id, source_id: source.id,
     });
@@ -65,7 +103,10 @@ for (const mergeLeads of [false, true]) {
     await dialog.getByLabel('Карточка, которую нужно присоединить').fill(sourceName);
     await page.getByRole('option', { name: new RegExp(sourceName) }).click();
     await dialog.getByRole('button', { name: 'Проверить' }).click();
-    await expect(dialog.getByText('Контактов: 1. Сообщений: 1. Заказов: 1.')).toBeVisible();
+    await expect(dialog.getByText(`Контактов: ${mergeLeads ? 3 : 1}. Сообщений: 1. Заказов: 1.`)).toBeVisible();
+    if (mergeLeads) {
+      await expect(dialog.getByText('Совпадающих контактов будет объединено: 2')).toBeVisible();
+    }
     await expect(dialog.getByText('MAX · Telegram')).toBeVisible();
 
     if (mergeLeads) {
@@ -85,6 +126,25 @@ for (const mergeLeads of [false, true]) {
       fields: ['id', 'partner_id'], filter: [['id', '=', contact.id]],
     });
     expect(contacts.data[0]?.partner_id?.id).toBe(target.id);
+
+    for (const { kept, archived, typeId } of matchedContacts) {
+      const active = await api.searchRecords(adminSession, 'contact', {
+        fields: ['id', 'is_primary'],
+        filter: [['partner_id', '=', target.id], ['contact_type_id', '=', typeId], ['active', '=', true]],
+      });
+      expect(active.data).toEqual([{ id: kept.id, is_primary: true }]);
+      const inactive = await api.searchRecords(adminSession, 'contact', {
+        fields: ['id'], filter: [['id', '=', archived.id], ['active', '=', false]],
+      });
+      expect(inactive.data).toEqual([{ id: archived.id }]);
+    }
+    if (linkedAccountId !== undefined) {
+      const accounts = await api.searchRecords(adminSession, 'chat_external_account', {
+        fields: ['id', 'contact_id'], filter: [['id', '=', linkedAccountId]],
+      });
+      expect(accounts.data[0]?.contact_id?.id).toBe(matchedContacts[1].kept.id);
+    }
+
 
     const leads = await api.searchRecords(adminSession, 'leads', {
       fields: ['id', 'active', 'partner_id'],

@@ -15,6 +15,7 @@ type MergePlan = {
   partners: { id: number; name: string }[];
   channels: string[];
   contacts: number;
+  duplicate_contacts: number;
   messages: number;
   leads: { id: number; name: string; stage: string | null }[];
   orders: { id: number; name: string; lead_id: number | null }[];
@@ -132,6 +133,9 @@ export function PartnerMerge() {
             <>
               <Text size="sm">{t('merge.sourceSummary', { name: plan.partners.find(p => p.id === pair.source_id)?.name })}</Text>
               <Text size="sm">{t('merge.summary', { contacts: plan.contacts, messages: plan.messages, orders: plan.orders.length })}</Text>
+              {plan.duplicate_contacts > 0 && (
+                <Text size="sm">{t('merge.duplicateContacts', { count: plan.duplicate_contacts })}</Text>
+              )}
               {plan.channels.length > 0 && <Text size="sm">{plan.channels.map(type =>
                 type === 'max_bot' ? 'MAX' : type === 'telegram' ? 'Telegram' : type,
               ).join(' · ')}</Text>}
