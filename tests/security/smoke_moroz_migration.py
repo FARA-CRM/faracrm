@@ -127,6 +127,11 @@ def main():
             "circle_missing": 1, "material_from_messenger": 1, "receipt_manual_review": 1,
             "render_local": 1, "render_missing": 1,
         }
+        origins = [f"moroz:{namespace}:order:{legacy_ids[index]}"
+                   for namespace, index in (("pilot", 0), ("pilot", 1), ("handoff", 1))]
+        assert inventory(path, sale_origins=origins)["sale_origin_coverage"] == {
+            "exact": 1, "ambiguous": 1, "missing": 2,
+        }
         with closing(connect(path)) as db:
             sale, channel, account, chat, _, _ = make_sale(stand, "telegram", telegram, suffix, [night])
             photo = upload(stand, sale, "legacy-photo.png", "image/png", qr_sample())

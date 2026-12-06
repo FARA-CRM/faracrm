@@ -164,7 +164,27 @@ def asset_readiness(connection, source_id, folder):
             yield "receipt_manual_review"
 
 
-def inventory(source, render_dir=None):
+def order_roots(db):
+    return db.execute("""
+        SELECT id FROM video_orders
+        WHERE (bundle_root IS NULL OR bundle_root=id) AND stage<>'cancelled'
+    """)
+
+
+def sale_coverage(db, origins):
+    legacy_keys = Counter()
+    for origin in origins:
+        if match := re.fullmatch(r"moroz:[^:]+:order:([A-F0-9]{10})", origin.strip()):
+            legacy_keys[match[1]] += 1
+    counts = dict(exact=0, ambiguous=0, missing=0)
+    for (source_id,) in order_roots(db):
+        matches = legacy_keys[source_id]
+        status = "missing" if matches == 0 else "exact" if matches == 1 else "ambiguous"
+        counts[status] += 1
+    return counts
+
+
+def inventory(source, render_dir=None, sale_origins=None):
     states = Counter()
     reasons = Counter()
     assets = Counter()
@@ -173,10 +193,7 @@ def inventory(source, render_dir=None):
         raise ValueError('Render directory must be a directory')
     with closing(connect(source)) as db:
         db.execute("BEGIN")
-        for (root,) in db.execute("""
-            SELECT id FROM video_orders
-            WHERE (bundle_root IS NULL OR bundle_root=id) AND stage<>'cancelled'
-        """):
+        for (root,) in order_roots(db):
             try:
                 entry = summarize(db, root)
                 found = list(asset_readiness(db, root, folder))
@@ -190,13 +207,19 @@ def inventory(source, render_dir=None):
                 reasons["receipt_transfer_required"] += 1
             if entry["state"] in ("ready", "delivered"):
                 reasons["result_transfer_required"] += 1
-    return {"states": dict(sorted(states.items())), "checks": dict(sorted(reasons.items())),
-            "assets": dict(sorted(assets.items()))}
+        coverage = sale_coverage(db, sale_origins) if sale_origins is not None else None
+    report = {"states": dict(sorted(states.items())), "checks": dict(sorted(reasons.items())),
+              "assets": dict(sorted(assets.items()))}
+    if coverage is not None:
+        report["sale_origin_coverage"] = coverage
+    return report
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("--render-dir", type=Path)
+    parser.add_argument("--sale-origins", type=argparse.FileType("r", encoding="utf-8"),
+                        help="Read one FARA sale origin per line, or use - for stdin")
     args = parser.parse_args()
-    print(json.dumps(inventory(args.source, args.render_dir), ensure_ascii=False))
+    print(json.dumps(inventory(args.source, args.render_dir, args.sale_origins), ensure_ascii=False))
