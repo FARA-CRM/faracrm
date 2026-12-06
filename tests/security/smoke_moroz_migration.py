@@ -240,7 +240,14 @@ def main():
             expect_error(409, lambda: stand.post(f"/moroz-orders/migration/by-sale/{sale}/release", {
                 "cutover_reference": "isolated rehearsal",
             }))
-            print(f"In-flight legacy render: sale {sale}, payment kept and restart blocked")
+            release = f"/moroz-orders/migration/by-sale/{sale}/release"
+            resolution = {"cutover_reference": "isolated rehearsal", "stopped_provider_reference": "fixture/terminated"}
+            result = stand.post(release, resolution)
+            assert result["hold"] is False
+            assert stand.post(release, resolution) == result
+            expect_error(409, lambda: stand.post(release, {**resolution, "stopped_provider_reference": "fixture/other"}))
+            assert not stand.call(f"/moroz-orders/by-sale/{sale}/generations")["data"]
+            print(f"In-flight legacy render: sale {sale}, released only after recorded provider termination")
 
             bundle_rows = [gift, {**night, "price": 600}]
             sale, channel, account, _, webhook, stamp = make_sale(stand, "telegram", telegram, uuid4().hex[:6], bundle_rows)

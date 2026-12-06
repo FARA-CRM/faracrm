@@ -72,8 +72,12 @@ class RestoreTelegramRoute(BaseModel, extra="forbid"):
     external_chat_key: Annotated[str, StringConstraints(pattern=r"^[1-9][0-9]{0,15}$")]
 
 
+ReleaseReference = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)]
+
+
 class RequestRelease(BaseModel, extra="forbid"):
-    cutover_reference: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)]
+    cutover_reference: ReleaseReference
+    stopped_provider_reference: ReleaseReference | None = None
 
 
 def reject(code):
@@ -412,17 +416,27 @@ async def release(request: Request, sale_id: PositiveInt, body: RequestRelease):
         sale = await with_sale(env, sale_id)
         orders = env.models.moroz_order
         order = await orders.sudo().search_one(filter=[("sale_id", "=", sale.id)], fields=[
-            "id", "state", "migration_hold", "migration_fingerprint", "migration_blockers", "migration_release_ref",
+            "id", "state", "migration_hold", "migration_fingerprint", "migration_blockers",
+            "migration_release_ref", "migration_stopped_provider_ref",
         ])
         if not order or not order.migration_fingerprint:
             raise HTTPException(404, "MOROZ_MIGRATION_ORDER_NOT_FOUND")
-        if json.loads(order.migration_blockers or "[]"):
+        if not order.migration_hold:
+            if (order.migration_release_ref != body.cutover_reference
+                    or order.migration_stopped_provider_ref != body.stopped_provider_reference):
+                reject("MOROZ_MIGRATION_RELEASE_CONFLICT")
+            return {"order_id": order.id, "sale_id": sale.id, "hold": False}
+
+        blockers = json.loads(order.migration_blockers or "[]")
+        stopped = body.stopped_provider_reference
+        if blockers and not (blockers == ["provider_inflight"] and stopped and order.state == "production"):
             reject("MOROZ_MIGRATION_RECONCILIATION_REQUIRED")
-        if not order.migration_hold and order.migration_release_ref != body.cutover_reference:
-            reject("MOROZ_MIGRATION_RELEASE_CONFLICT")
-        if order.migration_hold:
-            await order.sudo().update(orders(
-                migration_hold=False, migration_release_ref=body.cutover_reference,
-                update_user_id=request.state.session.user_id.id,
-            ), fields=["migration_hold", "migration_release_ref", "update_user_id"])
+        if stopped and not blockers:
+            reject("MOROZ_MIGRATION_PROVIDER_RECONCILIATION_NOT_REQUIRED")
+        await order.sudo().update(orders(
+            migration_hold=False, migration_release_ref=body.cutover_reference,
+            migration_stopped_provider_ref=stopped, migration_blockers="[]",
+            update_user_id=request.state.session.user_id.id,
+        ), fields=["migration_hold", "migration_release_ref", "migration_stopped_provider_ref",
+                   "migration_blockers", "update_user_id"])
         return {"order_id": order.id, "sale_id": sale.id, "hold": False}

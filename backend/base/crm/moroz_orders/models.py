@@ -17,6 +17,7 @@ class MorozOrder(AuditMixin, DotModel):
     migration_hold: bool = Boolean(default=False, copy=False)
     migration_fingerprint: str | None = Char(max_length=64, private=True, copy=False)
     migration_blockers: str | None = Text(private=True)
+    migration_stopped_provider_ref: str | None = Char(max_length=128, private=True, copy=False)
     migration_release_ref: str | None = Char(max_length=128, private=True, copy=False)
     state: str = Selection(
         options=[
