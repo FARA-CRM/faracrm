@@ -3,12 +3,15 @@
 import sqlite3
 import sys
 import time
-from contextlib import closing
+from contextlib import closing, contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+from moroz_core_export_telegram import TelegramFiles, export_order
 from moroz_core_inventory import compile_snapshot, connect, inventory
 from moroz_core_stage import stage, stage_batch
 from smoke_moroz_chat_intake import Stand, expect_error, max_bot, qr_sample, telegram
@@ -40,8 +43,41 @@ def fixture(path, legacy_ids):
           ('{legacy_ids[3]}','ready','sent','sent');
         ALTER TABLE video_orders ADD COLUMN photo_file_id TEXT;
         UPDATE video_orders SET photo_file_id='fixture-photo' WHERE id='{legacy_ids[0]}';
-        INSERT INTO video_order_payments VALUES ('{legacy_ids[0]}',1001,1002);
+        ALTER TABLE video_order_payments ADD COLUMN proof_file_id TEXT;
+        INSERT INTO video_order_payments VALUES ('{legacy_ids[0]}',1001,1002,'fixture-proof');
         """)
+
+
+@contextmanager
+def file_api():
+    seen = []
+
+    class Files(BaseHTTPRequestHandler):
+        def do_POST(self):
+            assert self.path == "/bot123:fixture/getFile"
+            form = self.rfile.read(int(self.headers["Content-Length"])).decode()
+            seen.append(form)
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"ok":true,"result":{"file_path":"photos/sample.png"}}')
+
+        def do_GET(self):
+            assert self.path == "/file/bot123:fixture/photos/sample.png"
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(qr_sample())
+
+        def log_message(self, *_):
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Files) as server:
+        worker = Thread(target=server.serve_forever)
+        worker.start()
+        try:
+            yield TelegramFiles("123:fixture", base=f"http://127.0.0.1:{server.server_port}"), seen
+        finally:
+            server.shutdown()
+            worker.join()
 
 
 def upload(stand, sale_id, name, mime, content):
@@ -152,7 +188,7 @@ def main():
         (render_dir / f"{legacy_ids[3]}.mp4").write_bytes(VIDEO.read_bytes())
         (render_dir / f"{legacy_ids[3]}.circle.mp4").touch()
         assert inventory(path, render_dir)["assets"] == {
-            "circle_missing": 1, "material_from_messenger": 1, "receipt_manual_review": 1,
+            "circle_missing": 1, "material_from_messenger": 1, "receipt_from_messenger": 1,
             "render_local": 1, "render_missing": 1,
         }
         origins = [f"moroz:{namespace}:order:{legacy_ids[index]}"
@@ -162,8 +198,14 @@ def main():
         }
         with closing(connect(path)) as db:
             sale, channel, account, chat, _, _ = make_sale(stand, "telegram", telegram, suffix, [night], source_id=legacy_ids[0])
-            photo = upload(stand, sale, "legacy-photo.png", "image/png", qr_sample())
-            proof = upload(stand, sale, "legacy-proof.png", "image/png", qr_sample())
+            with file_api() as (telegram_files, seen):
+                exported = export_order(db, telegram_files, legacy_ids[0], render_dir)
+                assert export_order(db, telegram_files, legacy_ids[0], render_dir) == exported
+                assert seen == ["file_id=fixture-photo", "file_id=fixture-proof"] * 2
+            photo_path = render_dir / exported["parts"][0]["material_files"][0]
+            proof_path = render_dir / exported["receipt_file"]
+            photo = upload(stand, sale, photo_path.name, "image/png", photo_path.read_bytes())
+            proof = upload(stand, sale, proof_path.name, "image/png", proof_path.read_bytes())
             payload = compile_snapshot(db, legacy_ids[0], {
                 "sale_id": sale, "channel_id": channel, "external_chat_key": str(account), "receipt_id": proof,
                 "parts": [{"legacy_story": "night-visit", "story_id": night["story"], "material_ids": [photo]}],
