@@ -18,8 +18,28 @@ TOOL = "fara_partners_search"
 MIGRATION = Path("migrations/2026-12-06_mcp_tokens.sql")
 
 
+@pytest.fixture
+async def mcp_schema(db_pool):
+    async with db_pool.acquire() as db:
+        await db.execute(MIGRATION.read_text(encoding="utf-8"))
+    yield
+    # The shared test reset resets sequences of migration-managed tables,
+    # but does not truncate tables outside the DotORM model registry.
+    async with db_pool.acquire() as db:
+        await db.execute(
+            "DELETE FROM mcp_tokens WHERE label IN ('MCP test', 'MCP isolation')"
+        )
+
+
 async def test_mcp_with_real_acl_and_token_lifecycle(
-    app, client, test_env, db_pool, user_factory, monkeypatch, caplog
+    app,
+    client,
+    test_env,
+    db_pool,
+    user_factory,
+    monkeypatch,
+    caplog,
+    mcp_schema,
 ):
     async with db_pool.acquire() as db:
         sql = MIGRATION.read_text(encoding="utf-8")
@@ -226,3 +246,112 @@ async def test_mcp_with_real_acl_and_token_lifecycle(
     assert (await call()).status_code == 401
     assert token["token"] not in caplog.text
     assert admin_token not in caplog.text
+
+
+async def test_mcp_enforces_record_rules_field_access_and_current_roles(
+    client, test_env, user_factory, monkeypatch, mcp_schema
+):
+    from backend.base.crm.mcp.tokens import TokenIssue, issue_token
+
+    env = test_env
+    set_access_checker(SecurityAccessChecker(env))
+    monkeypatch.setenv("FARA_MCP_ENABLED", "1")
+    set_access_session(SystemSession(user_id=2))
+
+    owner = await user_factory(name="MCP owner")
+    colleague = await user_factory(name="MCP colleague")
+    role_id = await env.models.role.create(
+        env.models.role(name="MCP own partners", code="mcp_own_partners")
+    )
+    model_id = await env.models.model.create(env.models.model(name="partner"))
+    await env.models.access_list.create(
+        env.models.access_list(
+            name="Read partners with MCP",
+            model_id=model_id,
+            role_id=role_id,
+            perm_read=True,
+            active=True,
+        )
+    )
+    await env.models.rule.create(
+        env.models.rule(
+            name="Read only owned partners",
+            model_id=model_id,
+            role_id=role_id,
+            domain=[["user_id", "=", "{{user_id}}"]],
+            perm_read=True,
+            active=True,
+        )
+    )
+    await owner.update(env.models.user(role_ids={"selected": [role_id]}))
+    owned_name = "MCP isolation owned"
+    foreign_name = "MCP isolation foreign"
+    own_id = await env.models.partner.create(
+        env.models.partner(name=owned_name, user_id=owner.id)
+    )
+    await env.models.partner.create(
+        env.models.partner(name=foreign_name, user_id=colleague.id)
+    )
+    token = await issue_token(
+        env,
+        TokenIssue(label="MCP isolation", user_id=owner.id, tools=[TOOL]),
+        issuer_id=1,
+    )
+
+    async def search(query: str) -> dict:
+        response = await client.post(
+            "/mcp",
+            headers={
+                "Authorization": f"Bearer {token['token']}",
+                "MCP-Protocol-Version": "2026-07-28",
+                "Mcp-Method": "tools/call",
+                "Mcp-Name": TOOL,
+            },
+            json={
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {
+                    "name": TOOL,
+                    "arguments": {"query": query},
+                    "_meta": {
+                        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                        "io.modelcontextprotocol/clientCapabilities": {},
+                    },
+                },
+            },
+        )
+        assert response.status_code == 200
+        return response.json()["result"]
+
+    visible = await search("MCP isolation")
+    assert visible["structuredContent"] == {
+        "partners": [{"id": own_id, "name": owned_name}]
+    }
+    assert foreign_name not in visible["content"][0]["text"]
+    assert (await search(foreign_name))["structuredContent"] == {
+        "partners": []
+    }
+
+    # The production tool both selects and filters on name. Restrict its
+    # read permission for this test so the real ORM must reject that filter.
+    name_field = env.models.partner.get_fields()["name"]
+    with monkeypatch.context() as field_acl:
+        field_acl.setattr(
+            name_field, "_role_acl", {"read": ["mcp_name_reader"]}
+        )
+        hidden = await search(owned_name)
+        assert hidden["isError"] is True
+        assert "structuredContent" not in hidden
+        assert owned_name not in hidden["content"][0]["text"]
+
+    # Same token and valid search immediately before and after role removal.
+    assert (await search(owned_name))["structuredContent"] == visible[
+        "structuredContent"
+    ]
+    set_access_session(SystemSession(user_id=2))
+    await owner.update(env.models.user(role_ids={"unselected": [role_id]}))
+    denied = await search(owned_name)
+    assert denied["isError"] is True
+    assert "structuredContent" not in denied
+    assert denied["content"][0]["text"] == "Access denied"
