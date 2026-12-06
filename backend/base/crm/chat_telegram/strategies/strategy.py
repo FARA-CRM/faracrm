@@ -41,6 +41,9 @@ class TelegramStrategy(ChatStrategyBase):
     BASE_API_URL = "https://api.telegram.org"
     TIMEOUT = 30.0
 
+    def message_chat_scope(self, adapter: TelegramMessageAdapter) -> str | None:
+        return str(adapter.chat_id) if adapter.chat_id else None
+
     def _get_api_url(self, connector: "ChatConnector", method: str) -> str:
         """Формирует URL для API запроса."""
         token = f"bot{connector.access_token}"

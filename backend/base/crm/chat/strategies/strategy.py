@@ -225,20 +225,17 @@ class ChatStrategyBase(ABC):
                 )
                 return {"ok": True}
 
-            # 3. Проверяем дубликат
-            if await self._is_duplicate_message(env, connector, adapter):
-                logger.info(
-                    "[%s] Duplicate message %s",
-                    self.strategy_type,
-                    adapter.message_id,
-                )
-                return {"ok": True}
-
-            # 4. Обрабатываем сообщение в транзакции
             pipeline = IncomingMessagePipeline(
                 self, env, connector, adapter, notify=notify, generate_lead=generate_lead,
             )
-            async with env.apps.db.get_transaction():
+            async with env.apps.db.get_transaction() as db:
+                scope = self.message_chat_scope(adapter)
+                if scope is not None:
+                    await db.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                                     (f"chat:message:{connector.id}:{scope}:{adapter.message_id}",))
+                if await self._is_duplicate_message(env, connector, adapter):
+                    logger.info("[%s] Duplicate message %s", self.strategy_type, adapter.message_id)
+                    return {"ok": True}
                 await pipeline.run()
 
             # Integrations receive committed inbound messages, never history.
@@ -268,6 +265,9 @@ class ChatStrategyBase(ABC):
             # Возвращаем OK чтобы провайдер не повторял запрос
             return {"ok": True}
 
+    def message_chat_scope(self, adapter: "ChatMessageAdapter") -> str | None:
+        return None
+
     async def _is_duplicate_message(
         self,
         env: "Environment",
@@ -278,6 +278,7 @@ class ChatStrategyBase(ABC):
         return await env.models.chat_external_message.exists(
             external_id=adapter.message_id,
             connector_id=connector.id,
+            external_chat_id=self.message_chat_scope(adapter),
         )
 
     async def save_attachments(

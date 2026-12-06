@@ -2,6 +2,7 @@
 
 import argparse
 from base64 import b64encode
+from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 import hmac
 import json
@@ -206,7 +207,10 @@ def verify(config):
             chat_id = operator.call(f"/records/sales/{first_sale}/partner_chat")["chat_id"]
             assert operator.call(f"/chats/{chat_id}/messages")["data"] == []
             before = len(operator.search("moroz_order", ["id"], channel_id=slot["channel_id"]))
-            assert operator.post(slot["webhook"], telegram(101, first_user, int(time.time()), "/video"))["ok"]
+            repeated = telegram(1, first_user, int(time.time()), "/video")
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                results = list(pool.map(lambda _: Stand().post(slot["webhook"], repeated), range(2)))
+            assert all(item["ok"] for item in results)
             assert len(operator.search("moroz_order", ["id"], channel_id=slot["channel_id"])) == before
             assert len(operator.call(f"/chats/{chat_id}/messages")["data"]) == 2
             print("telegram: first signed Mini App launch created a private route without a bot message")
