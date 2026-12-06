@@ -235,6 +235,7 @@ def main():
                 "parts": [{"legacy_story": "night-visit", "story_id": night["story"], "material_ids": [photo]}],
             })
             verified_stage(stand, payload, ["provider_inflight"])
+            assert stand.call(f"/moroz-orders/by-sale/{sale}")["migration_blockers"] == ["provider_inflight"]
             paid, = stand.search("sales", ["amount_paid"], id=sale)
             assert float(paid["amount_paid"]) == 700
             expect_error(409, lambda: stand.post(f"/moroz-orders/migration/by-sale/{sale}/release", {
@@ -244,6 +245,7 @@ def main():
             resolution = {"cutover_reference": "isolated rehearsal", "stopped_provider_reference": "fixture/terminated"}
             result = stand.post(release, resolution)
             assert result["hold"] is False
+            assert stand.call(f"/moroz-orders/by-sale/{sale}")["migration_blockers"] == []
             assert stand.post(release, resolution) == result
             expect_error(409, lambda: stand.post(release, {**resolution, "stopped_provider_reference": "fixture/other"}))
             assert not stand.call(f"/moroz-orders/by-sale/{sale}/generations")["data"]

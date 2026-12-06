@@ -1,5 +1,6 @@
 """Order commands run on FARA records and never dispatch a payment or a message."""
 
+import json
 from decimal import Decimal
 from typing import Annotated, Literal
 
@@ -19,7 +20,7 @@ router_private = APIRouter(
     dependencies=[Depends(AuthTokenApp.verify_access)],
 )
 FIELDS = ["id", "sale_id", "state", "payment_reference", "result_id", "delivery_reference", "channel_id", "materials_ready",
-          "qr_state", "qr_amount", "receipt_id", "delivery_state", "circle_id", "circle_state", "bundle_id", "migration_hold"]
+          "qr_state", "qr_amount", "receipt_id", "delivery_state", "circle_id", "circle_state", "bundle_id", "migration_hold", "migration_blockers"]
 Reference = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)]
 
 
@@ -79,7 +80,8 @@ def receipt(order):
             "receipt_id": order.receipt_id.id if order.receipt_id else None,
             "circle_id": order.circle_id.id if order.circle_id else None,
             "circle_state": order.circle_state or "idle", "is_bundle": bool(order.bundle_id),
-            "migration_hold": bool(order.migration_hold)}
+            "migration_hold": bool(order.migration_hold),
+            "migration_blockers": json.loads(order.migration_blockers or "[]") if order.migration_hold else []}
 
 
 async def with_sale(env, sale_id):

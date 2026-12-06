@@ -22,7 +22,21 @@ const states = {
 
 type Order = { id: number; sale_id: number; state: keyof typeof states; materials_ready?: boolean; from_messenger?: boolean;
   qr_state?: 'idle' | 'sending' | 'sent' | 'uncertain'; receipt_id?: number; result_id?: number; delivery_state?: string;
-  circle_id?: number; circle_state?: string; is_bundle?: boolean; migration_hold?: boolean };
+  circle_id?: number; circle_state?: string; is_bundle?: boolean; migration_hold?: boolean;
+  migration_blockers?: string[] };
+const migrationBlockers: Record<string, string> = {
+  provider_inflight: 'Нужно подтвердить остановку старой генерации.',
+  legacy_creative_pending: 'Нужно сверить выбранный кадр или озвучку.',
+  delivery_unconfirmed: 'Нужно проверить, получил ли клиент готовый ролик.',
+  payment_unreconciled: 'Нужно сверить сумму оплаты.',
+  final_missing: 'Отсутствует итоговый ролик.',
+  circle_missing: 'Отсутствует видеокружок.',
+  receipt_missing: 'Отсутствует чек.',
+  scene_1_materials_missing: 'Отсутствуют материалы первой сцены.',
+  scene_2_materials_missing: 'Отсутствуют материалы второй сцены.',
+  scene_1_result_missing: 'Отсутствует ролик первой сцены.',
+  scene_2_result_missing: 'Отсутствует ролик второй сцены.',
+};
 type Scene = { id: number; position: number; story: string; active: boolean; materials_ready: boolean; result_id?: number };
 type Variant = {
   id: number; kind: 'frame' | 'voice'; state: string; publication: string;
@@ -144,7 +158,19 @@ function MorozOrderPanel() {
   if (!order) return null;
   if (order.migration_hold) return (
     <Alert color="orange" title={`Видеозаказ №${order.id} на сверке`}>
-      Действия станут доступны после сверки переноса администратором.
+      <Stack gap="xs">
+        <Text size="sm">Этап до переноса: {states[order.state]}</Text>
+        {order.migration_blockers?.length
+          ? order.migration_blockers.map(reason => (
+            <Text size="sm" key={reason}>{migrationBlockers[reason] ?? 'Нужна дополнительная сверка заказа.'}</Text>
+          ))
+          : <Text size="sm">Ожидает подтверждения переключения канала администратором.</Text>}
+        {order.receipt_id && (
+          <Button size="xs" variant="light" onClick={() => downloadAttachment(order.receipt_id!)}>
+            Открыть перенесённый чек
+          </Button>
+        )}
+      </Stack>
     </Alert>
   );
   const qrOptions = (files.currentData?.data ?? []).map(file => ({ value: String(file.id), label: String(file.name) }));
