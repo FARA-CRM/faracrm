@@ -34,6 +34,8 @@ class MorozOrdersApp(App):
         await handle_incoming(context)
 
     async def post_init(self, app):
+        async with app.state.env.apps.db.get_transaction() as db:
+            await db.execute("ALTER TABLE moroz_story_example ALTER COLUMN public_url DROP NOT NULL")
         await init_module_roles(app.state.env, "moroz_orders", [
             (OPERATOR, "Дед Мороз: ведение видеозаказов"),
             (CASHIER, "Дед Мороз: подтверждение оплаты"),

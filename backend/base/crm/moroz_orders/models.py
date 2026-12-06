@@ -88,7 +88,8 @@ class MorozStoryExample(AuditMixin, DotModel):
     id: int = Integer(primary_key=True)
     story_id: "MorozStory" = Many2one(lambda: env.models.moroz_story, required=True, index=True, ondelete="cascade")
     name: str = Char(max_length=100, required=True)
-    public_url: str = Char(max_length=500, required=True)
+    public_url: str | None = Char(max_length=500)
+    attachment_id: "Attachment | None" = Many2one(lambda: env.models.attachment, ondelete="set null")
     active: bool = Boolean(default=True)
 
 

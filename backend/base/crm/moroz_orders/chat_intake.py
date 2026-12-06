@@ -1,6 +1,7 @@
 """Native Telegram and MAX intake on persisted FARA messages."""
 
 import re
+from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 from backend.base.crm.users.models.users import SYSTEM_USER_ID
@@ -14,6 +15,58 @@ ACTIVE = ("story", "materials", "payment", "paid", "production", "ready")
 ORDER_FIELDS = ["id", "sale_id", "state", "story_id", "materials_ready",
                 "qr_state", "qr_amount", "receipt_id", "receipt_pending", "external_chat_key", "bundle_id", "active_scene_id", "migration_hold"]
 STORY_FIELDS = ["id", "code", "name", "description", "product_id"]
+
+
+@dataclass(frozen=True)
+class ExampleReply:
+    story_id: int
+
+
+async def story_examples(models, story_id):
+    return await models.moroz_story_example.sudo().search(
+        filter=[("story_id", "=", story_id), ("active", "=", True)],
+        fields=["id", "name", "public_url", "attachment_id"], limit=5, sort="id", order="ASC",
+    )
+
+
+async def send_examples(ctx, user, reply):
+    models = ctx.env.models
+    examples = await story_examples(models, reply.story_id)
+    sent = False
+    for example in examples:
+        if not example.attachment_id:
+            if public_link(example.public_url):
+                await models.chat_message.sudo().send(
+                    chat_id=ctx.chat_id, author=user, body=f"{example.name}: {example.public_url}",
+                    files=[], connector_id=ctx.connector.id, lead_id=ctx.lead_id,
+                )
+                sent = True
+            continue
+        data = await load_private_file(models, example.attachment_id.id, "moroz_story_example", example.id)
+        media = picture_info(data)
+        if not media and data and data[4:8] == b"ftyp":
+            media = ("mp4", "video/mp4")
+        if not media:
+            continue
+        ext, mime = media
+        async with ctx.env.apps.db.get_transaction():
+            message = await models.chat_message.sudo().post_message(
+                chat_id=ctx.chat_id, author_user_id=user.id, body=example.name,
+                connector_id=ctx.connector.id, lead_id=ctx.lead_id,
+            )
+            copy = models.attachment(
+                name=f"example-{example.id}.{ext}", mimetype=mime, content=data,
+                res_model="chat_message", res_id=message.id, public=False,
+            )
+            copy.id = await models.attachment.sudo().create(payload=copy)
+        if not await message.sudo()._send_external(ctx.connector.id, user.id, [copy]):
+            await message.sudo().update(models.chat_message(send_failed=True), fields=["send_failed"])
+        sent = True
+    if not sent:
+        await models.chat_message.sudo().send(
+            chat_id=ctx.chat_id, author=user, body="Для этого сюжета пока нет примеров.",
+            files=[], connector_id=ctx.connector.id, lead_id=ctx.lead_id,
+        )
 
 
 def is_direct(ctx):
@@ -103,6 +156,12 @@ async def order_request(ctx, channel, text, db):
         return "Для новой заявки отправьте /video." if text.startswith("/story") or text == "/done" else None
     if order.external_chat_key and order.external_chat_key != str(ctx.adapter.chat_id):
         return None
+    if text == "/examples":
+        story = order.story_id
+        if order.bundle_id and order.active_scene_id:
+            scene = await scene_for(ctx.env, order, order.active_scene_id.id)
+            story = scene.story_id
+        return ExampleReply(story.id) if story else "Сначала выберите сюжет."
     if text.startswith(("/frame ", "/voice ")):
         command, _, value = text.partition(" ")
         return await choose_variant(ctx, order, command[1:], value.strip(), db)
@@ -164,11 +223,10 @@ async def order_request(ctx, channel, text, db):
             product_uom_qty=1, price_unit=product.list_price,
         ))
         await order.sudo().update(orders(state="materials", story_id=story.id), fields=["state", "story_id"])
-        examples = await models.moroz_story_example.sudo().search(
-            filter=[("story_id", "=", story.id), ("active", "=", True)],
-            fields=["name", "public_url"], limit=5,
-        )
+        examples = await story_examples(models, story.id)
         links = [f"{item.name}: {item.public_url}" for item in examples if public_link(item.public_url)]
+        if any(item.attachment_id for item in examples):
+            links.append("Фото и видео для примера: /examples.")
         return "\n".join([
             story.name, story.description[:700], *links,
             "Пришлите фото JPG или PNG до 8 МБ. Когда всё загрузите, отправьте /done.",
@@ -233,7 +291,7 @@ async def handle_incoming(ctx):
     if not ctx.author_partner_id or not ctx.lead_id or not is_direct(ctx):
         return
     start = ctx.strategy.strategy_type == "telegram" and text in ("/start", "/start video")
-    if not start and text not in ("/video", "/done", "/receipt") and not text.startswith(("/story", "/bundle ", "/frame ", "/voice ")) and not ctx.attachments_payload:
+    if not start and text not in ("/video", "/done", "/receipt", "/examples") and not text.startswith(("/story", "/bundle ", "/frame ", "/voice ")) and not ctx.attachments_payload:
         return
     models = ctx.env.models
     channel = await models.moroz_channel.sudo().search_one(
@@ -265,6 +323,9 @@ async def handle_incoming(ctx):
         return
     # FARA sends and stores the reply through the same connector as the input.
     user = await models.user.sudo().search_one(filter=[("id", "=", SYSTEM_USER_ID)], fields=["id", "name"])
+    if isinstance(reply, ExampleReply):
+        await send_examples(ctx, user, reply)
+        return
     await models.chat_message.sudo().send(
         chat_id=ctx.chat_id, author=user, body=reply, files=[],
         connector_id=ctx.connector.id, lead_id=ctx.lead_id,

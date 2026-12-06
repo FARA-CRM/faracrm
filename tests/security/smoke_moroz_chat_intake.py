@@ -162,6 +162,12 @@ def verify(stand, cash, operator, kind, event, story_code, suffix, agent=None, c
     replies = [row for row in messages if (row.get("author") or {}).get("type") == "user"]
     assert len(replies) == 5 and not any(row["send_failed"] for row in replies)
     assert any("https://example.com/moroz.mp4" in row["body"] for row in replies)
+    example_event = event(20, account, stamp, "/examples")
+    assert stand.post(path, example_event)["ok"]
+    assert stand.post(path, example_event)["ok"]
+    outgoing = stand.call(f"/chats/{order['chat_id']['id']}/messages")["data"]
+    files = [line for line in outgoing if line.get("body") == "Пример файла"]
+    assert len(files) == 1 and files[0]["attachments"] and not files[0]["send_failed"], files
     print(f"{kind}: one sale {sale_id}, one private photo, materials ready")
     payment(stand, cash, operator, sale_id, path, event, account, stamp, suffix, kind, order["chat_id"]["id"])
     if agent:
@@ -277,6 +283,18 @@ def main():
                          "voice_reference": "rehearsal-voice", "voice_model": "s3-pro"})
     stand.create("moroz_story_example", {"story_id": story, "name": "Пример",
                  "public_url": "https://example.com/moroz.mp4"})
+    example = stand.create("moroz_story_example", {"story_id": story, "name": "Пример файла"})
+    sample = qr_sample()
+    file = {"name": "example.png", "mimetype": "image/png", "size": len(sample)}
+    slot = stand.post("/attachments/uploads", file)
+    stand.call(f"/attachments/uploads/{slot['id']}", sample, method="PATCH", extra_headers={
+        "Content-Type": "application/octet-stream", "Upload-Offset": "0",
+    })
+    attachment = stand.create("attachments", {
+        **file, "res_model": "moroz_story_example", "res_id": example, "upload_id": slot["id"],
+        "public": False, "folder": False,
+    })
+    stand.call(f"/auto/moroz_story_example/{example}", {"attachment_id": attachment}, method="PUT")
     for kind, event in (("telegram", telegram), ("max_bot", max_bot)):
         verify(stand, cash, operator, kind, event, code, suffix, agent, creative)
 
