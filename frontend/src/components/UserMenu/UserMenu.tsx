@@ -24,7 +24,6 @@ import {
   IconVolumeOff,
   IconBellRinging,
   IconBook,
-  IconKey,
   IconMoon,
   IconSun,
 } from '@tabler/icons-react';
@@ -48,7 +47,6 @@ import { flags } from '@/assets/flags';
 import { useLayoutTheme } from '@/components/ModernTheme';
 import { usePushNotifications } from '@/hooks/usePushNotifications';
 import { useGetPublicConfigQuery } from '@/services/config/config';
-import { useMcpToolsQuery } from '@/fara_mcp/api';
 import classes from './UserMenu.module.css';
 
 const getFlag = (code: string): string => {
@@ -74,9 +72,6 @@ function UserMenu() {
   const [triggerLogout] = useLogoutMutation();
   const navigate = useNavigate();
   const session = useSelector(selectCurrentSession);
-  const { isSuccess: mcpEnabled } = useMcpToolsQuery(undefined, {
-    skip: !session?.user_id.is_admin,
-  });
   const [avatarSrc, setAvatarSrc] = useState<string | null>(null);
 
   const { data: publicConfig } = useGetPublicConfigQuery();
@@ -301,11 +296,6 @@ function UserMenu() {
       </Menu.Target>
 
       <Menu.Dropdown>
-        {!!session?.user_id.is_admin && mcpEnabled && (
-          <Menu.Item leftSection={<IconKey size={16} />} onClick={() => navigate('/mcp/tokens')}>
-            MCP → {t('mcp:title')}
-          </Menu.Item>
-        )}
         {/* Профиль */}
         <Menu.Item
           leftSection={

@@ -17,7 +17,7 @@ class TokenIssue(BaseModel):
     label: str = Field(min_length=1, max_length=100)
     user_id: int = Field(gt=0)
     tools: list[str] = Field(min_length=1, max_length=100)
-    ttl_days: int = Field(default=30, ge=1, le=365)
+    ttl_days: int | None = Field(default=None, ge=1, le=365)
 
 
 TOKEN_FIELDS = "id, label, user_id, issued_by, tools, created_at, expires_at, revoked_at, last_used_at"
@@ -65,7 +65,7 @@ async def authenticate(env: Environment, authorization: str):
             """
             SELECT t.id, t.user_id, t.tools
             FROM mcp_tokens t JOIN users u ON u.id = t.user_id
-            WHERE t.secret_hash = %s AND t.revoked_at IS NULL AND t.expires_at > now()
+            WHERE t.secret_hash = %s AND t.revoked_at IS NULL AND (t.expires_at IS NULL OR t.expires_at > now())
               AND u.active IS TRUE AND u.is_admin IS FALSE
             """,
             [digest(secret)],
@@ -109,7 +109,7 @@ async def allow_tool_call(env: Environment, token_id: int) -> bool:
         SET call_count = CASE WHEN call_window = date_trunc('minute', now())
                               THEN call_count + 1 ELSE 1 END,
             call_window = date_trunc('minute', now())
-        WHERE id = %s AND revoked_at IS NULL AND expires_at > now()
+        WHERE id = %s AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now())
           AND (call_window IS DISTINCT FROM date_trunc('minute', now())
                OR call_count < 60)
         RETURNING id

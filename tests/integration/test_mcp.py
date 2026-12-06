@@ -94,6 +94,7 @@ async def test_mcp_with_real_acl_and_token_lifecycle(
     assert issued.status_code == 201
     assert issued.headers["cache-control"] == "no-store"
     token = issued.json()
+    assert token["expires_at"] is None
     listed_tokens = await client.get(
         "/mcp-admin/tokens", headers=admin_headers
     )
