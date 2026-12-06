@@ -1,6 +1,6 @@
 import { expect, test } from '../../fixtures';
 
-test('a customer chat opens its lead and the lead creates a linked order', async ({
+test('a customer chat opens its lead, whose chat panel and order use the same customer', async ({
   api,
   adminSession,
   page,
@@ -22,17 +22,16 @@ test('a customer chat opens its lead and the lead creates a linked order', async
   });
   expect(chatResponse.ok).toBe(true);
   const chat = await chatResponse.json();
-  await page.goto(`/chat?open=${chat.data?.id ?? chat.id}`);
+  const chatId = chat.data?.id ?? chat.id;
+  const message = 'Chat history for ' + name;
+  await api.sendMessage(adminSession, chatId, message);
+  await page.goto(`/chat?open=${chatId}`);
   await page.getByRole('button', { name: /^(Лиды клиента|Customer leads)$/ }).click();
   await page.getByRole('menuitem', { name, exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/leads/${lead.id}(?:[?#]|$)`));
 
-  const returnToChat = page.getByRole('link', { name: /^(Открыть чат клиента|Open customer chat)$/ });
-  await expect(returnToChat).toHaveAttribute('href', `/chat?open=${chat.data?.id ?? chat.id}`);
-  await returnToChat.click();
-  await expect(page).toHaveURL(/\/chat\?open=\d+/);
-  await page.getByRole('button', { name: /^(Лиды клиента|Customer leads)$/ }).click();
-  await page.getByRole('menuitem', { name, exact: true }).click();
+  await page.getByTitle(/^(Чат|Chat)$/).click();
+  await expect(page.getByText(message, { exact: true })).toBeVisible();
 
   const create = page.getByRole('button', { name: /^(Создать заказ|Create order)$/ });
   await create.click();

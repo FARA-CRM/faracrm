@@ -22,7 +22,6 @@ import {
 import { FieldContacts } from '@/components/ContactsWidget';
 import { CopyRecordButton } from '@/components/Form/CopyRecordButton';
 import { CreateSaleButton } from './CreateSaleButton';
-import { OpenLeadChatButton } from './OpenLeadChatButton';
 
 /**
  * Форма лида/возможности.
@@ -37,7 +36,6 @@ export function ViewFormLeads(props: ViewFormProps) {
       actions={
         <>
           <CreateSaleButton />
-          <OpenLeadChatButton />
           <CopyRecordButton />
         </>
       }>
