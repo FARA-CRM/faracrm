@@ -189,6 +189,26 @@ services:
     security_opt:
       - no-new-privileges:true
 
+  mcp-inspector:
+    image: ghcr.io/modelcontextprotocol/inspector:2.17.0
+    profiles: [mcp-debug]
+    depends_on:
+      - backend
+    ports:
+      - "127.0.0.1:6274:6274"
+    environment:
+      MCP_INSPECTOR_SECRET_STORE: memory
+    volumes:
+      - ./docker/mcp-inspector.json:/etc/fara/mcp-inspector.json:ro
+    entrypoint: ["/usr/bin/tini", "--", "/bin/sh", "-ec"]
+    command:
+      - |
+        umask 077
+        cp /etc/fara/mcp-inspector.json /tmp/fara-mcp-inspector.json
+        exec mcp-inspector --web --catalog /tmp/fara-mcp-inspector.json
+    security_opt:
+      - no-new-privileges:true
+
 volumes:
   pgdata18:
   # Данные PostgreSQL 17: их читает только pg17-backup. После перехода том

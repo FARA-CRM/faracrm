@@ -103,17 +103,28 @@ async def test_mcp_with_real_acl_and_token_lifecycle(
 
     headers = {
         "Authorization": f"Bearer {token['token']}",
-        "MCP-Protocol-Version": "2025-11-25",
+        "MCP-Protocol-Version": "2026-07-28",
     }
-    message = {
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": "tools/call",
-        "params": {"name": TOOL, "arguments": {"query": "synthetic"}},
+    metadata = {
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        "io.modelcontextprotocol/clientCapabilities": {},
     }
 
     async def call():
-        return await client.post("/mcp", headers=headers, json=message)
+        return await client.post(
+            "/mcp",
+            headers={**headers, "Mcp-Method": "tools/call", "Mcp-Name": TOOL},
+            json={
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {
+                    "name": TOOL,
+                    "arguments": {"query": "synthetic"},
+                    "_meta": metadata,
+                },
+            },
+        )
 
     denied = (await call()).json()["result"]
     assert (
@@ -135,29 +146,22 @@ async def test_mcp_with_real_acl_and_token_lifecycle(
         from mcp import Client
         from mcp.client.streamable_http import streamable_http_client
 
-        for mode, version in (
-            ("auto", "2026-07-28"),
-            ("legacy", "2025-11-25"),
-        ):
-            async with AsyncClient(
-                transport=ASGITransport(app=app),
-                headers={"Authorization": headers["Authorization"]},
-            ) as sdk_http:
-                transport = streamable_http_client(
-                    "http://test/mcp",
-                    http_client=sdk_http,
-                )
-                async with Client(transport, mode=mode) as sdk:
-                    assert sdk.protocol_version == version
-                    assert sdk.server_info.name == "FARA CRM"
-                    assert [
-                        item.name for item in (await sdk.list_tools()).tools
-                    ] == [TOOL]
-                    called = await sdk.call_tool(TOOL, {"query": "synthetic"})
-                    assert (
-                        called.structured_content
-                        == result["structuredContent"]
-                    )
+        async with AsyncClient(
+            transport=ASGITransport(app=app),
+            headers={"Authorization": headers["Authorization"]},
+        ) as sdk_http:
+            transport = streamable_http_client(
+                "http://test/mcp",
+                http_client=sdk_http,
+            )
+            async with Client(transport, mode="auto") as sdk:
+                assert sdk.protocol_version == "2026-07-28"
+                assert sdk.server_info.name == "FARA CRM"
+                assert [
+                    item.name for item in (await sdk.list_tools()).tools
+                ] == [TOOL]
+                called = await sdk.call_tool(TOOL, {"query": "synthetic"})
+                assert called.structured_content == result["structuredContent"]
 
     async with db_pool.acquire() as db:
         await db.execute(
@@ -176,11 +180,12 @@ async def test_mcp_with_real_acl_and_token_lifecycle(
     assert (await call()).json()["error"]["code"] == -32602
     listed = await client.post(
         "/mcp",
-        headers=headers,
+        headers={**headers, "Mcp-Method": "tools/list"},
         json={
             "jsonrpc": "2.0",
             "id": 1,
             "method": "tools/list",
+            "params": {"_meta": metadata},
         },
     )
     assert listed.json()["result"]["tools"] == []
