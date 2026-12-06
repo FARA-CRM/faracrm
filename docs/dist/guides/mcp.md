@@ -18,3 +18,66 @@
 ## Инструменты в бизнес-модулях
 
 Добавьте в приложение метод `mcp_tools()`, возвращающий набор `Tool` из `backend.base.crm.mcp.registry`. Задайте имя с префиксом `fara_<код приложения>_`, модель аргументов Pydantic и асинхронный обработчик. Сервер подключает инструменты установленных приложений. Обработчики этой версии предназначены для чтения и используют обычные операции DotORM в контексте владельца токена. Пример находится в `backend/base/crm/partners/mcp_tools.py`.
+
+## Локальный запуск из PR №87
+
+Используйте отдельный Compose-проект с синтетическими данными. Для стандартного dev-конфига освободите порты 7777 и 8000 или переназначьте их для этого проекта.
+
+```powershell
+git fetch origin pull/87/head
+git worktree add --detach ../fara-mcp-local FETCH_HEAD
+Set-Location ../fara-mcp-local
+$env:FARA_MCP_ENABLED = '0'
+docker compose -p fara-mcp-local -f docker-compose.dev.yml up -d --build
+Get-Content migrations/2026-12-06_mcp_tokens.sql -Raw |
+  docker compose -p fara-mcp-local -f docker-compose.dev.yml exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+$env:FARA_MCP_ENABLED = '1'
+docker compose -p fara-mcp-local -f docker-compose.dev.yml up -d backend
+```
+
+Дождитесь старта backend и создайте в CRM тестового партнёра с названием `MCP synthetic`, а также обычного активного пользователя с правом чтения партнёров. Выпустите токен для этого пользователя по инструкции выше. При работе напрямую через backend страница Swagger находится по адресу `http://127.0.0.1:8000/docs`. Для административного запроса используйте Bearer и cookie **одной** сессии из ответа `POST /signin`. В Swagger можно выполнить вход на том же origin, затем указать Bearer в **Authorize**, если браузер принял сессионную cookie.
+
+### Проверка обеих версий одним клиентом
+
+В отдельном Python-окружении установите `python -m pip install mcp==2.3.0`. Сохраните пример как `mcp_smoke.py` и запустите `python mcp_smoke.py`. Секрет вводится через скрытый запрос. Для прямого доступа к backend укажите `http://127.0.0.1:8000/mcp`.
+
+```python
+import asyncio
+from getpass import getpass
+
+from httpx2 import AsyncClient
+from mcp import Client
+from mcp.client.streamable_http import streamable_http_client
+
+
+async def main():
+    url = input("MCP URL [http://127.0.0.1:7777/api/mcp]: ").strip()
+    url = url or "http://127.0.0.1:7777/api/mcp"
+    token = getpass("Тестовый MCP-токен: ")
+    for mode, version in (("auto", "2026-07-28"), ("legacy", "2025-11-25")):
+        async with AsyncClient(
+            headers={"Authorization": f"Bearer {token}"}
+        ) as http:
+            transport = streamable_http_client(url, http_client=http)
+            async with Client(transport, mode=mode) as client:
+                assert client.protocol_version == version, client.protocol_version
+                tools = await client.list_tools()
+                assert "fara_partners_search" in {tool.name for tool in tools.tools}
+                result = await client.call_tool(
+                    "fara_partners_search", {"query": "MCP synthetic"}
+                )
+                assert not result.is_error, result.content
+                assert result.structured_content["partners"]
+                print(version, result.structured_content)
+
+
+asyncio.run(main())
+```
+
+Ожидаются две строки с разными версиями и одной и той же тестовой записью. После проверки отзовите тестовый токен. Для ручной диагностики можно использовать [MCP Inspector](https://github.com/modelcontextprotocol/inspector): выберите Streamable HTTP, укажите тот же URL и Bearer-токен, затем отдельно подключитесь в режимах Modern и Legacy. В каждом режиме проверьте согласованную версию, каталог и вызов `fara_partners_search`.
+
+## Автоматические проверки
+
+Из корня репозитория запустите `python -m pytest tests/unit/test_mcp.py -q`. Для PostgreSQL используйте **отдельный локальный экземпляр** и настройки из [tests/README.md](https://github.com/FARA-CRM/faracrm/blob/master/tests/README.md). Фикстуры пересоздают базу `TEST_DB_NAME`. Параметры `DOTORM_DATABASES_POSTGRES__FARA__*` тоже направьте на тестовый экземпляр, а `LOGGER__LOG_LEVEL` задайте явно, если запускаете без локальной конфигурации.
+
+Команда `python -m pytest tests/integration/test_mcp.py -q` проверяет миграцию, ACL, токены и поиск. Чтобы включить оба клиентских сценария в этот прогон, установите `mcp==2.3.0` в тестовое окружение и задайте `FARA_MCP_TEST_SDK=1`.

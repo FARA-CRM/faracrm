@@ -208,4 +208,5 @@ nav:
       - guides/index.md
       - Создание нового модуля: guides/new-module.md
       - WebSocket — события в реальном времени: guides/websocket.md
+      - Подключение MCP: guides/mcp.md
       - Деплой и proxy: guides/deploy.md
