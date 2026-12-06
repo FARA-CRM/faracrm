@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { Button, Menu, ScrollArea } from '@mantine/core';
 import { IconChevronDown } from '@tabler/icons-react';
 import { Link } from 'react-router-dom';
@@ -8,7 +7,6 @@ import type { Chat } from '@/services/api/chat';
 
 export function ChatLeadsMenu({ chat }: { chat: Chat }) {
   const { t } = useTranslation('chat');
-  const [opened, setOpened] = useState(false);
   const partnerIds = [...new Set(chat.members
     ?.filter(member => member.member_type === 'partner' && member.is_active !== false)
     .map(member => member.id) ?? [])];
@@ -20,12 +18,21 @@ export function ChatLeadsMenu({ chat }: { chat: Chat }) {
     sort: 'id',
     order: 'desc',
     limit: 20,
-  }, { skip: !eligible || !opened });
+  }, { skip: !eligible });
 
   if (!eligible) return null;
 
+  const leads = currentData?.data ?? [];
+  if (!isError && leads.length === 1) {
+    return (
+      <Button component={Link} to={`/leads/${leads[0].id}`} size="xs" variant="default">
+        {t('openCustomerLead')}
+      </Button>
+    );
+  }
+
   return (
-    <Menu opened={opened} onChange={setOpened} position="bottom-end" floatingStrategy="fixed">
+    <Menu position="bottom-end" floatingStrategy="fixed">
       <Menu.Target>
         <Button size="xs" variant="default" rightSection={<IconChevronDown size={14} />}>
           {t('customerLeads')}
@@ -34,9 +41,9 @@ export function ChatLeadsMenu({ chat }: { chat: Chat }) {
       <Menu.Dropdown maw="min(320px, calc(100vw - 24px))">
         {isError ? <Menu.Label>{t('customerLeadsUnavailable')}</Menu.Label>
           : isFetching ? <Menu.Label>{t('customerLeadsLoading')}</Menu.Label>
-          : !currentData?.data?.length ? <Menu.Label>{t('customerLeadsEmpty')}</Menu.Label>
+          : !leads.length ? <Menu.Label>{t('customerLeadsEmpty')}</Menu.Label>
           : <ScrollArea.Autosize mah={280}>
-              {currentData.data.map(lead => (
+              {leads.map(lead => (
                 <Menu.Item key={lead.id} component={Link} to={`/leads/${lead.id}`}>
                   {String(lead.name)}
                 </Menu.Item>

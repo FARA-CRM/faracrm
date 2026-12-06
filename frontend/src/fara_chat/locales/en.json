@@ -1,5 +1,6 @@
 {
   "customerLeads": "Customer leads",
+  "openCustomerLead": "Open customer lead",
   "customerLeadsUnavailable": "Leads unavailable",
   "customerLeadsLoading": "Loading leads…",
   "customerLeadsEmpty": "No active leads",

@@ -26,8 +26,7 @@ test('a customer chat opens its lead, whose chat panel and order use the same cu
   const message = 'Chat history for ' + name;
   await api.sendMessage(adminSession, chatId, message);
   await page.goto(`/chat?open=${chatId}`);
-  await page.getByRole('button', { name: /^(Лиды клиента|Customer leads)$/ }).click();
-  await page.getByRole('menuitem', { name, exact: true }).click();
+  await page.getByRole('link', { name: /^(Открыть лид клиента|Open customer lead)$/ }).click();
   await expect(page).toHaveURL(new RegExp(`/leads/${lead.id}(?:[?#]|$)`));
 
   await page.getByTitle(/^(Чат|Chat)$/).click();
@@ -43,4 +42,16 @@ test('a customer chat opens its lead, whose chat panel and order use the same cu
   });
   expect(sales.data[0]?.lead_id?.id).toBe(lead.id);
   expect(sales.data[0]?.partner_id?.id).toBe(partner.id);
+
+  const secondName = `${name} (second lead)`;
+  const secondLead = await api.createRecord(adminSession, 'leads', {
+    name: secondName,
+    partner_id: partner.id,
+    stage_id: stages.data[0].id,
+  });
+  await page.goto(`/chat?open=${chatId}`);
+  await page.getByRole('button', { name: /^(Лиды клиента|Customer leads)$/ }).click();
+  await expect(page.getByRole('menuitem', { name, exact: true })).toBeVisible();
+  await page.getByRole('menuitem', { name: secondName, exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/leads/${secondLead.id}(?:[?#]|$)`));
 });
