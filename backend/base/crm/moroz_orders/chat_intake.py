@@ -24,9 +24,12 @@ def is_direct(ctx):
     return False
 
 
-async def available_stories(models):
+async def available_stories(models, code=None):
+    domain = [("active", "=", True)]
+    if code is not None:
+        domain.append(("code", "=", code))
     stories = await models.moroz_story.sudo().search(
-        filter=[("active", "=", True)], fields=STORY_FIELDS, limit=30, sort="id", order="ASC",
+        filter=domain, fields=STORY_FIELDS, limit=30, sort="id", order="ASC",
     )
     for story in stories:
         if not CODE.fullmatch(story.code):
@@ -148,11 +151,7 @@ async def order_request(ctx, channel, text, db):
         parts = text.split()
         if len(parts) != 2 or not CODE.fullmatch(parts[1]):
             return await choices(models)
-        match = None
-        async for story, product in available_stories(models):
-            if story.code == parts[1]:
-                match = story, product
-                break
+        match = await anext(available_stories(models, code=parts[1]), None)
         if not match:
             return await choices(models)
         story, product = match

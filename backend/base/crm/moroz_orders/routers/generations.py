@@ -148,7 +148,10 @@ async def accept(request: Request, sale_id: PositiveInt, generation_id: Positive
                 ("res_model", "=", "sales"), ("res_id", "=", sale_id), ("name", "=", filename),
             ], fields=["id"])
             if previous:
-                return {"id": order.id, "state": order.state, "result_id": previous.id, "scene_id": scene.id if scene else None}
+                result = {"id": order.id, "state": order.state, "result_id": previous.id}
+                if scene:
+                    result["scene_id"] = scene.id
+                return result
             raise HTTPException(409, "MOROZ_RESULT_CONFLICT")
         if order.state != "production" or not sale.amount_total or sale.amount_paid != sale.amount_total:
             raise HTTPException(409, "MOROZ_PRODUCTION_NOT_READY")
