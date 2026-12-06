@@ -27,7 +27,7 @@ async def mcp_schema(db_pool):
     # but does not truncate tables outside the DotORM model registry.
     async with db_pool.acquire() as db:
         await db.execute(
-            "DELETE FROM mcp_tokens WHERE label IN ('MCP test', 'MCP isolation')"
+            "DELETE FROM mcp_tokens WHERE label IN ('MCP test', 'MCP isolation', 'MCP cards')"
         )
 
 
@@ -355,3 +355,169 @@ async def test_mcp_enforces_record_rules_field_access_and_current_roles(
     assert denied["isError"] is True
     assert "structuredContent" not in denied
     assert denied["content"][0]["text"] == "Access denied"
+
+
+async def test_mcp_cards_overdue_and_sku_respect_owner_scope(
+    client,
+    test_env,
+    user_factory,
+    lead_factory,
+    sale_factory,
+    monkeypatch,
+    mcp_schema,
+):
+    from backend.base.crm.mcp.tokens import TokenIssue, issue_token
+
+    env = test_env
+    set_access_checker(SecurityAccessChecker(env))
+    set_access_session(SystemSession(user_id=2))
+    monkeypatch.setenv("FARA_MCP_ENABLED", "1")
+    owner = await user_factory(name="MCP card owner")
+    colleague = await user_factory(name="MCP card colleague")
+    role = await env.models.role.create(
+        env.models.role(name="MCP cards", code="mcp_cards")
+    )
+    await owner.update(env.models.user(role_ids={"selected": [role]}))
+    for model_name in (
+        "partner",
+        "lead",
+        "sale",
+        "task",
+        "task_stage",
+        "product",
+    ):
+        model = await env.models.model.create(
+            env.models.model(name=model_name)
+        )
+        await env.models.access_list.create(
+            env.models.access_list(
+                name=f"MCP read {model_name}",
+                model_id=model,
+                role_id=role,
+                perm_read=True,
+                active=True,
+            )
+        )
+        if model_name in ("partner", "lead", "sale", "task"):
+            await env.models.rule.create(
+                env.models.rule(
+                    name=f"MCP own {model_name}",
+                    model_id=model,
+                    role_id=role,
+                    domain=[["user_id", "=", "{{user_id}}"]],
+                    perm_read=True,
+                    active=True,
+                )
+            )
+
+    project = await env.models.project.create(
+        env.models.project(name="MCP project")
+    )
+    open_stage = await env.models.task_stage.create(
+        env.models.task_stage(name="Open")
+    )
+    closed_stage = await env.models.task_stage.create(
+        env.models.task_stage(name="Closed", is_closed=True)
+    )
+    past = datetime.now(timezone.utc) - timedelta(days=2)
+    future = past + timedelta(days=5)
+
+    async def create_task(
+        user_id, name, stage=open_stage, deadline=past, active=True
+    ):
+        return await env.models.task.create(
+            env.models.task(
+                name=name,
+                project_id=project,
+                stage_id=stage,
+                user_id=user_id,
+                date_deadline=deadline,
+                active=active,
+            )
+        )
+
+    pairs = {}
+    for who, suffix in ((owner, "own"), (colleague, "foreign")):
+        partner = await env.models.partner.create(
+            env.models.partner(name=f"Card {suffix}", user_id=who.id)
+        )
+        lead = await lead_factory(name=f"Lead {suffix}", user_id=who.id)
+        sale = await sale_factory(name=f"Sale {suffix}", user_id=who.id)
+        task = await create_task(who.id, f"Task {suffix}")
+        pairs[suffix] = {
+            "partners": partner,
+            "leads": lead.id,
+            "sales": sale.id,
+            "task": task,
+        }
+
+    await create_task(owner.id, "Closed overdue", stage=closed_stage)
+    await create_task(owner.id, "Future", deadline=future)
+    await create_task(owner.id, "Archived overdue", active=False)
+    await create_task(owner.id, "Unset deadline", deadline=None)
+    sku = "MCP-SKU-10"
+    product = await env.models.product.create(
+        env.models.product(name="Exact SKU", default_code=sku)
+    )
+    await env.models.product.create(
+        env.models.product(name="Other SKU", default_code=sku + "1")
+    )
+    await env.models.product.create(
+        env.models.product(name="Archived SKU", default_code=sku, active=False)
+    )
+
+    token = await issue_token(
+        env,
+        TokenIssue(
+            label="MCP cards",
+            user_id=owner.id,
+            tools=[f"fara_{app}_get" for app in pairs["own"]]
+            + ["fara_task_overdue", "fara_products_search_sku"],
+        ),
+        issuer_id=1,
+    )
+
+    async def call(tool, arguments):
+        response = await client.post(
+            "/mcp",
+            headers={
+                "Authorization": f"Bearer {token['token']}",
+                "MCP-Protocol-Version": "2026-07-28",
+                "Mcp-Method": "tools/call",
+                "Mcp-Name": tool,
+            },
+            json={
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {
+                    "name": tool,
+                    "arguments": arguments,
+                    "_meta": {
+                        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                        "io.modelcontextprotocol/clientCapabilities": {},
+                    },
+                },
+            },
+        )
+        assert response.status_code == 200
+        return response.json()["result"]
+
+    for app, own_id in pairs["own"].items():
+        tool = f"fara_{app}_get"
+        own = await call(tool, {"id": own_id})
+        assert own["structuredContent"]["record"]["id"] == own_id
+        foreign = await call(tool, {"id": pairs["foreign"][app]})
+        missing = await call(tool, {"id": 999_999})
+        assert foreign == missing
+        assert foreign["structuredContent"] == {"record": None}
+        assert json.loads(foreign["content"][0]["text"]) == {"record": None}
+
+    overdue = await call("fara_task_overdue", {})
+    assert [row["id"] for row in overdue["structuredContent"]["tasks"]] == [
+        pairs["own"]["task"]
+    ]
+    products = await call("fara_products_search_sku", {"sku": sku})
+    assert [
+        row["id"] for row in products["structuredContent"]["products"]
+    ] == [product]

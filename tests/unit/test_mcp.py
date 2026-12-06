@@ -26,7 +26,7 @@ async def test_mcp_result_and_errors(monkeypatch):
     app.state.env = SimpleNamespace(
         models=SimpleNamespace(partner=SimpleNamespace(search=search))
     )
-    tool = TOOLS[0]
+    tool = next(tool for tool in TOOLS if tool.name == "fara_partners_search")
     monkeypatch.setenv("FARA_MCP_ENABLED", "1")
     monkeypatch.setattr(api, "collect_tools", lambda env: {tool.name: tool})
     monkeypatch.setattr(

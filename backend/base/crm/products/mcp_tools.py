@@ -1,7 +1,7 @@
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from backend.base.crm.mcp.registry import Tool
-from backend.base.crm.mcp.search import NamedRecord, SearchByName
+from backend.base.crm.mcp.search import NamedRecord, SearchByName, SearchLimit
 from backend.base.system.core.enviroment import Environment
 
 
@@ -37,7 +37,33 @@ async def search_products(
     )
 
 
+class SearchBySku(SearchLimit):
+    sku: str = Field(min_length=1, max_length=100)
+
+
+async def search_products_by_sku(
+    env: Environment, args: SearchBySku
+) -> SearchProductsResult:
+    rows = await env.models.product.search(
+        filter=[("active", "=", True), ("default_code", "=", args.sku)],
+        fields=list(ProductSearchRecord.model_fields),
+        limit=args.limit,
+        raw=True,
+    )
+    return SearchProductsResult(
+        products=[ProductSearchRecord.model_validate(row) for row in rows]
+    )
+
+
 TOOLS = (
+    Tool(
+        name="fara_products_search_sku",
+        description="Find active products by exact internal SKU (default_code).",
+        input_model=SearchBySku,
+        output_model=SearchProductsResult,
+        handler=search_products_by_sku,
+        read_only=True,
+    ),
     Tool(
         name="fara_products_search",
         description="Search active products by name. Returns the internal reference and product type when available.",
