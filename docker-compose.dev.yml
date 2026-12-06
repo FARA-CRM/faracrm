@@ -130,6 +130,7 @@ services:
     # env_file:
     #   - .env
     environment:
+      FARA_MCP_ENABLED: ${FARA_MCP_ENABLED:-0}
       # DB config (env_nested_delimiter="__")
 
       DOTORM_DATABASES_POSTGRES__FARA__HOST: postgres
