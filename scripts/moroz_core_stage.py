@@ -15,7 +15,7 @@ BASE = "http://127.0.0.1:8951/api"
 CHUNK_SIZE = 1024 * 1024
 MEDIA = {
     ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
-    ".webp": "image/webp", ".pdf": "application/pdf", ".mp4": "video/mp4",
+    ".pdf": "application/pdf", ".mp4": "video/mp4",
 }
 
 
@@ -40,8 +40,8 @@ def file_info(root, relative, role):
         raise ValueError(f"{role}: expected a file within the asset directory")
     mime = MEDIA.get(path.suffix.lower())
     allowed = ("video/mp4",) if role.endswith("result") or role == "circle" else (
-        ("application/pdf", "image/png", "image/jpeg", "image/webp") if role == "receipt"
-        else ("image/png", "image/jpeg", "image/webp")
+        ("application/pdf", "image/png", "image/jpeg") if role == "receipt"
+        else ("image/png", "image/jpeg")
     )
     if mime not in allowed:
         raise ValueError(f"{role}: unsupported file type")
@@ -89,6 +89,25 @@ def asset(api, sale_id, name, info, *, upload):
     return api.post("/auto/attachments", {**payload, **scope, "upload_id": slot})["id"]
 
 
+def destination_sale(api, db, source_id, mapping):
+    lead_id = mapping.get("lead_id")
+    sale_id = mapping.get("sale_id")
+    if bool(lead_id) == bool(sale_id):
+        raise ValueError("Specify exactly one of lead_id and sale_id")
+    snapshot = compile_snapshot(db, source_id, {**mapping, "sale_id": sale_id})
+    if sale_id:
+        return sale_id
+    parts = mapping.get("parts", [])
+    if any("price" not in part for part in parts):
+        raise ValueError("Supply the Core line price for each scene when preparing a sale")
+    result = api.post("/moroz-orders/migration/prepare-sale", {
+        "source_id": source_id, "lead_id": lead_id, "channel_id": snapshot["channel_id"],
+        "external_chat_key": snapshot["external_chat_key"], "total": snapshot["total"],
+        "parts": [{"story_id": part["story_id"], "price": part["price"]} for part in parts],
+    })
+    return result["sale_id"]
+
+
 def stage(api, db, source_id, mapping, root):
     root = Path(root).resolve(strict=True)
     mapping = deepcopy(mapping)
@@ -108,7 +127,7 @@ def stage(api, db, source_id, mapping, root):
             role = f"scene-{index}-result"
             jobs.append((part, "result_id", role, file_info(root, relative, role)))
 
-    compile_snapshot(db, source_id, mapping)
+    mapping["sale_id"] = destination_sale(api, db, source_id, mapping)
     remaining = []
     for target, field, role, info in jobs:
         path, _, _, checksum = info

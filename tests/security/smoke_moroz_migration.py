@@ -71,7 +71,7 @@ def catalog(stand, suffix):
     return result, bundle
 
 
-def make_sale(stand, kind, event, suffix, catalog_rows, *, source_id=None):
+def make_sale(stand, kind, event, suffix, catalog_rows, *, source_id=None, lead_only=False):
     contact, = stand.search("contact_type", ["id"], name=kind)
     hook = uuid4().hex
     account = 15000000 + 2 * int(suffix, 16) + (kind == "max_bot")
@@ -86,6 +86,8 @@ def make_sale(stand, kind, event, suffix, catalog_rows, *, source_id=None):
     webhook = f"/chat/webhook/{hook}/{connector}"
     assert stand.post(webhook, event(1, account, stamp, "Синтетическое обращение"))["ok"]
     lead, = stand.search("leads", ["id"], connector_id=connector)
+    if lead_only:
+        return lead["id"], channel, account
     if source_id:
         url = "/moroz-orders/migration/prepare-sale"
         body = {"source_id": source_id, "lead_id": lead["id"], "channel_id": channel,
@@ -202,21 +204,34 @@ def main():
             assert float(paid["amount_paid"]) == 1000
             print(f"Paid bundle: sale {sale}, first scene retained and second resumed without recharge")
 
-            sale, channel, account, chat, _, _ = make_sale(stand, "max_bot", max_bot, uuid4().hex[:6], [night])
+            lead, channel, account = make_sale(
+                stand, "max_bot", max_bot, uuid4().hex[:6], [], lead_only=True,
+            )
             (render_dir / "photo.png").write_bytes(qr_sample())
             (render_dir / "second-photo.png").write_bytes(qr_sample())
             (render_dir / "result.mp4").write_bytes(VIDEO.read_bytes())
             (render_dir / "square.mp4").write_bytes(VIDEO.read_bytes())
             mapping = {
-                "sale_id": sale, "channel_id": channel, "external_chat_key": str(account),
+                "lead_id": lead, "channel_id": channel, "external_chat_key": str(account),
                 "final_file": "result.mp4", "circle_file": "square.mp4",
                 "parts": [{"legacy_story": "night-visit", "story_id": night["story"],
-                           "material_files": ["photo.png", "second-photo.png"]}],
+                           "price": 700, "material_files": ["photo.png", "second-photo.png"]}],
             }
-            before = len(stand.call(f"/chats/{chat}/messages")["data"])
+            assert not stand.search("sales", ["id"], lead_id=lead)
+            try:
+                stage(stand, db, legacy_ids[3], {**mapping, "final_file": "missing.mp4"}, render_dir)
+            except FileNotFoundError:
+                pass
+            else:
+                raise AssertionError("Expected missing file check before creating a sale")
+            assert not stand.search("sales", ["id"], lead_id=lead)
             staged = stage(stand, db, legacy_ids[3], mapping, render_dir)
+            sale = staged["sale_id"]
+            chat = stand.call(f"/records/sales/{sale}/partner_chat")["chat_id"]
+            before = len(stand.call(f"/chats/{chat}/messages")["data"])
             assert staged["hold"] and not staged["blockers"]
             assert stage(stand, db, legacy_ids[3], mapping, render_dir) == staged
+            assert stand.search("sales", ["id"], lead_id=lead) == [{"id": sale}]
             files = stand.search("attachments", ["id"], res_model="sales", res_id=sale, public=False)
             assert len(files) == 4, files
             assert stand.post(f"/moroz-orders/migration/by-sale/{sale}/release", {"cutover_reference": "isolated rehearsal"})["hold"] is False
