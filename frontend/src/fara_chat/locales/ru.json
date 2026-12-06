@@ -1,4 +1,8 @@
 {
+  "customerLeads": "Лиды клиента",
+  "customerLeadsUnavailable": "Лиды недоступны",
+  "customerLeadsLoading": "Загрузка лидов…",
+  "customerLeadsEmpty": "Активных лидов нет",
   "menu": {
     "chats": "Чаты",
     "chat_connector": "Коннекторы",

@@ -1,4 +1,8 @@
 {
+  "customerLeads": "Customer leads",
+  "customerLeadsUnavailable": "Leads unavailable",
+  "customerLeadsLoading": "Loading leads…",
+  "customerLeadsEmpty": "No active leads",
   "menu": {
     "chats": "Chats",
     "chat_connector": "Connectors",
