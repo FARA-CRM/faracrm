@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import {
-  Alert, Badge, Button, CopyButton, Group, Loader, Modal, MultiSelect,
-  NumberInput, Paper, PasswordInput, Select, Stack, Table, Text, TextInput, Title,
+  Alert, Badge, Button, CopyButton, Group, Loader, Menu, Modal, MultiSelect,
+  NumberInput, Paper, PasswordInput, Select, Stack, Table, Tabs, Text, TextInput, Title,
 } from '@mantine/core';
 import { useForm } from '@mantine/form';
 import { useDebouncedValue } from '@mantine/hooks';
@@ -13,7 +13,7 @@ import { useSearchQuery } from '@/services/api/crudApi';
 import type { FilterExpression } from '@/services/api/crudTypes';
 import {
   issueMcpToken, useMcpTokensQuery, useMcpToolsQuery, useRevokeMcpTokenMutation,
-  type McpToken,
+  type McpToken, type McpTool,
 } from './api';
 
 function Tokens({ adminToken }: { adminToken: string }) {
@@ -29,6 +29,14 @@ function Tokens({ adminToken }: { adminToken: string }) {
   const [selectedOwner, setSelectedOwner] = useState<{ value: string; label: string }>();
   const [ownerQuery] = useDebouncedValue(search.trim(), 250);
   const tools = useMcpToolsQuery();
+  const appGroups = new Map<string, { name: string; tools: McpTool[] }>();
+  for (const tool of tools.data ?? []) {
+    const group = appGroups.get(tool.app_code);
+    if (group) group.tools.push(tool);
+    else appGroups.set(tool.app_code, { name: tool.app_name, tools: [tool] });
+  }
+  const groups = [...appGroups.entries()];
+  const allToolNames = (tools.data ?? []).map(tool => tool.name);
   const tokens = useMcpTokensQuery(cursors[cursors.length - 1], { skip: !tools.isSuccess });
   const [revoke, revokeState] = useRevokeMcpTokenMutation();
   const filter: FilterExpression = [['active', '=', true], ['is_admin', '=', false]];
@@ -56,6 +64,15 @@ function Tokens({ adminToken }: { adminToken: string }) {
   });
   const formatDate = (value: string | null) =>
     value ? new Date(value).toLocaleString(i18n.language) : '—';
+
+  const openIssue = (names: string[]) => {
+    form.reset();
+    form.setFieldValue('tools', names);
+    setSearch('');
+    setSelectedOwner(undefined);
+    setIssueError(false);
+    setDialog('issue');
+  };
 
   const closeDialog = () => {
     if (issuing) return;
@@ -106,17 +123,47 @@ function Tokens({ adminToken }: { adminToken: string }) {
         <Button
           leftSection={<IconPlus size={18} />}
           disabled={!tools.data?.length || !tokens.isSuccess}
-          onClick={() => {
-            form.reset();
-            form.setFieldValue('tools', (tools.data ?? []).map(tool => tool.name));
-            setSearch('');
-            setSelectedOwner(undefined);
-            setIssueError(false);
-            setDialog('issue');
-          }}>
+          onClick={() => openIssue(allToolNames)}>
           {t('issue')}
         </Button>
       </Group>
+      <Tabs defaultValue="tokens" keepMounted={false}>
+        <Tabs.List>
+          <Tabs.Tab value="tokens">{t('title')}</Tabs.Tab>
+          <Tabs.Tab value="tools">{t('toolsCatalog')}</Tabs.Tab>
+        </Tabs.List>
+        <Tabs.Panel value="tools" pt="md">
+        <Stack>
+          {tools.isError ? <Alert color="red">{t('loadError')}</Alert>
+            : tools.isLoading ? <Loader size="sm" />
+            : groups.length === 0 ? <Text c="dimmed">{t('noTools')}</Text>
+            : groups.map(([code, group]) => (
+              <Paper key={code} withBorder p="md">
+                <Stack>
+                  <Group justify="space-between">
+                    <div>
+                      <Title order={3}>{group.name}</Title>
+                      <Text size="sm" c="dimmed">{code}</Text>
+                    </div>
+                    <Button variant="light" onClick={() => openIssue(group.tools.map(tool => tool.name))}>
+                      {t('issueForApp')}
+                    </Button>
+                  </Group>
+                  {group.tools.map(tool => (
+                    <Stack key={tool.name} gap={4}>
+                      <Group gap="xs">
+                        <Text ff="monospace" fw={500} style={{ overflowWrap: 'anywhere' }}>{tool.name}</Text>
+                        {tool.annotations.readOnlyHint && <Badge variant="light">{t('readOnly')}</Badge>}
+                      </Group>
+                      <Text size="sm" c="dimmed">{tool.description}</Text>
+                    </Stack>
+                  ))}
+                </Stack>
+              </Paper>
+            ))}
+        </Stack>
+        </Tabs.Panel>
+        <Tabs.Panel value="tokens" pt="md">
       {tools.isError || tokens.isError ? (
         <Alert color="red">{t('loadError')}</Alert>
       ) : tools.isLoading || tokens.isFetching ? (
@@ -174,6 +221,8 @@ function Tokens({ adminToken }: { adminToken: string }) {
             }}>{t('next')}</Button>
         </Group>
       )}
+        </Tabs.Panel>
+      </Tabs>
       <Modal opened={dialog === 'issue'} onClose={closeDialog} title={t('issue')}
         closeOnEscape={!issuing} closeOnClickOutside={!issuing} withCloseButton={!issuing}>
         <form onSubmit={issue}>
@@ -189,8 +238,24 @@ function Tokens({ adminToken }: { adminToken: string }) {
                 form.setFieldValue('userId', value ?? '');
                 setSelectedOwner(value ? { value, label: option.label } : undefined);
               }} />
+            <Menu>
+              <Menu.Target>
+                <Button variant="light" size="compact-sm" style={{ alignSelf: 'flex-start' }}>
+                  {t('chooseSet')}
+                </Button>
+              </Menu.Target>
+              <Menu.Dropdown>
+                <Menu.Item onClick={() => form.setFieldValue('tools', allToolNames)}>{t('allTools')}</Menu.Item>
+                {groups.map(([code, group]) => (
+                  <Menu.Item key={code} onClick={() => form.setFieldValue('tools', group.tools.map(tool => tool.name))}>
+                    {group.name}
+                  </Menu.Item>
+                ))}
+              </Menu.Dropdown>
+            </Menu>
             <MultiSelect label={t('tools')} withAsterisk searchable
-              data={(tools.data ?? []).map(tool => tool.name)} {...form.getInputProps('tools')} />
+              data={groups.map(([, group]) => ({ group: group.name, items: group.tools.map(tool => tool.name) }))}
+              {...form.getInputProps('tools')} />
             <NumberInput label={t('ttl')} placeholder={t('noExpiry')} description={t('ttlHint')}
               min={1} max={365} allowDecimal={false}
               {...form.getInputProps('ttl')} />

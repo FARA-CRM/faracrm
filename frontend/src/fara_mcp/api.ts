@@ -1,6 +1,14 @@
 import { API_BASE_URL } from '@/services/baseQueryWithReauth';
 import { crudApi } from '@/services/api/crudApi';
 
+export interface McpTool {
+  name: string;
+  description: string;
+  app_code: string;
+  app_name: string;
+  annotations: { readOnlyHint: boolean };
+}
+
 export interface McpToken {
   id: number;
   label: string;
@@ -20,7 +28,7 @@ export interface IssueTokenInput {
 
 const mcpApi = crudApi.injectEndpoints({
   endpoints: build => ({
-    mcpTools: build.query<{ name: string; description: string }[], void>({
+    mcpTools: build.query<McpTool[], void>({
       query: () => '/mcp-admin/tools',
       extraOptions: { silent: true },
     }),
