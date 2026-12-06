@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 from fastapi import APIRouter, Depends, Request
 
 from backend.base.crm.auth_token.app import AuthTokenApp
+from .. import lead_merge_router
 
 if TYPE_CHECKING:
     from backend.base.system.core.enviroment import Environment
@@ -13,6 +14,12 @@ if TYPE_CHECKING:
 router_private = APIRouter(
     tags=["Leads"],
     dependencies=[Depends(AuthTokenApp.verify_access)],
+)
+router_private.add_api_route(
+    "/leads/{lead_id}/merge/preview", lead_merge_router.preview, methods=["POST"]
+)
+router_private.add_api_route(
+    "/leads/{lead_id}/merge", lead_merge_router.merge, methods=["POST"]
 )
 
 
