@@ -52,6 +52,20 @@ class MigrationOrder(BaseModel, extra="forbid"):
     blockers: list[Blocker] = Field(default_factory=list, max_length=4)
 
 
+class SalePart(BaseModel, extra="forbid"):
+    story_id: PositiveInt
+    price: Money
+
+
+class PrepareSale(BaseModel, extra="forbid"):
+    source_id: CoreId
+    lead_id: PositiveInt
+    channel_id: PositiveInt
+    external_chat_key: ExternalKey
+    total: Money
+    parts: list[SalePart] = Field(default_factory=list, max_length=2)
+
+
 class RequestRelease(BaseModel, extra="forbid"):
     cutover_reference: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)]
 
@@ -66,8 +80,15 @@ async def verify_route(request, body):
     sale = await with_sale(env, body.sale_id)
     if not sale.lead_id:
         reject("MOROZ_MIGRATION_SALE_HAS_NO_LEAD")
+    lead, channel, chat_id = await resolve_route(models, sale.lead_id.id, body.channel_id, body.external_chat_key)
+    if lead.partner_id.id != sale.partner_id.id:
+        reject("MOROZ_MIGRATION_CUSTOMER_MISMATCH")
+    return sale, chat_id
+
+
+async def resolve_route(models, lead_id, channel_id, external_chat_key):
     channel = await models.moroz_channel.sudo().search_one(
-        filter=[("id", "=", body.channel_id)], fields=["id", "connector_id"],
+        filter=[("id", "=", channel_id)], fields=["id", "connector_id", "funnel_id"],
     )
     if not channel:
         reject("MOROZ_MIGRATION_CHANNEL_UNKNOWN")
@@ -77,15 +98,14 @@ async def verify_route(request, body):
     if not connector or connector.type not in ("telegram", "max_bot"):
         reject("MOROZ_MIGRATION_CONNECTOR_UNKNOWN")
     lead = await models.lead.search_one(
-        filter=[("id", "=", sale.lead_id.id), ("active", "=", True),
-                ("partner_id", "=", sale.partner_id.id), ("connector_id", "=", connector.id)],
-        fields=["id"],
+        filter=[("id", "=", lead_id), ("active", "=", True), ("connector_id", "=", connector.id)],
+        fields=["id", "partner_id", "user_id", "company_id", "name", "notes"],
     )
     link = await models.chat_external_chat.sudo().search(
-        filter=[("connector_id", "=", connector.id), ("external_id", "=", body.external_chat_key)],
+        filter=[("connector_id", "=", connector.id), ("external_id", "=", external_chat_key)],
         fields=["chat_id"], limit=2,
     )
-    if not lead or len(link) != 1:
+    if not lead or not lead.partner_id or len(link) != 1:
         reject("MOROZ_MIGRATION_CHAT_NOT_MATCHED")
     chat_id = link[0].chat_id.id
     outgoing = await models.chat_external_chat.sudo().search(
@@ -95,9 +115,9 @@ async def verify_route(request, body):
         filter=[("chat_id", "=", chat_id), ("partner_id", "!=", None), ("is_active", "=", True)],
         fields=["partner_id"], limit=2,
     )
-    if len(outgoing) != 1 or len(members) != 1 or members[0].partner_id.id != sale.partner_id.id:
+    if len(outgoing) != 1 or len(members) != 1 or members[0].partner_id.id != lead.partner_id.id:
         reject("MOROZ_MIGRATION_CUSTOMER_MISMATCH")
-    return sale, chat_id
+    return lead, channel, chat_id
 
 
 async def private_attachment(models, sale_id, file_id, types):
@@ -253,6 +273,58 @@ async def migrate(request, body, apply):
             filter=[("id", "=", order_id)], fields=["id", "state", "migration_hold"],
         )
         return response(body, blockers, order=record)
+
+
+@router_private.post("/prepare-sale")
+async def prepare_sale(request: Request, body: PrepareSale):
+    request.state.session.check_system_admin()
+    env = request.app.state.env
+    models = env.models
+    origin = f"moroz:fara-native:order:{body.source_id}"
+    if sum(part.price for part in body.parts) != body.total:
+        reject("MOROZ_MIGRATION_AMOUNT_MISMATCH")
+    async with env.apps.db.get_transaction() as db:
+        await db.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                         (f"legacy:core:{body.source_id}",))
+        lead, channel, _ = await resolve_route(models, body.lead_id, body.channel_id, body.external_chat_key)
+        products = []
+        for part in body.parts:
+            story = await models.moroz_story.sudo().search_one(
+                filter=[("id", "=", part.story_id)], fields=["product_id"],
+            )
+            product = await models.product.search_one(
+                filter=[("id", "=", story.product_id.id)], fields=["uom_id"],
+            ) if story else None
+            if not product or not product.uom_id:
+                reject("MOROZ_MIGRATION_STORY_UNKNOWN")
+            products.append((product, part.price))
+
+        matches = await models.sale.search(
+            filter=[("origin", "=like", f"moroz:%:order:{body.source_id}")],
+            fields=["id", "lead_id", "partner_id", "amount_total"], limit=2,
+        )
+        if matches:
+            sale = matches[0]
+            if (len(matches) != 1 or not sale.lead_id or not sale.partner_id
+                    or sale.lead_id.id != lead.id or sale.partner_id.id != lead.partner_id.id):
+                reject("MOROZ_MIGRATION_EXISTING_SALE_CONFLICT")
+        else:
+            sale_id = await lead.create_sale(funnel_id=channel.funnel_id.id if channel.funnel_id else None)
+            await models.sale(id=sale_id).update(models.sale(origin=origin), fields=["origin"])
+            for product, price in products:
+                await models.sale_line.create(payload=models.sale_line(
+                    sale_id=sale_id, product_id=product.id, product_uom_id=product.uom_id.id,
+                    product_uom_qty=1, price_unit=price,
+                ))
+            sale = await with_sale(env, sale_id)
+        lines = await models.sale_line.search(
+            filter=[("sale_id", "=", sale.id)], fields=["product_id", "product_uom_qty", "price_unit"], limit=3,
+        )
+        if sale.amount_total != body.total or any(line.product_uom_qty != 1 for line in lines) or sorted(
+            (line.product_id.id, line.price_unit) for line in lines
+        ) != sorted((product.id, price) for product, price in products):
+            reject("MOROZ_MIGRATION_LINES_MISMATCH")
+        return {"sale_id": sale.id}
 
 
 @router_private.post("/preview")

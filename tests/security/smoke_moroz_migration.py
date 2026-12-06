@@ -71,7 +71,7 @@ def catalog(stand, suffix):
     return result, bundle
 
 
-def make_sale(stand, kind, event, suffix, catalog_rows):
+def make_sale(stand, kind, event, suffix, catalog_rows, *, source_id=None):
     contact, = stand.search("contact_type", ["id"], name=kind)
     hook = uuid4().hex
     account = 15000000 + 2 * int(suffix, 16) + (kind == "max_bot")
@@ -86,6 +86,17 @@ def make_sale(stand, kind, event, suffix, catalog_rows):
     webhook = f"/chat/webhook/{hook}/{connector}"
     assert stand.post(webhook, event(1, account, stamp, "Синтетическое обращение"))["ok"]
     lead, = stand.search("leads", ["id"], connector_id=connector)
+    if source_id:
+        url = "/moroz-orders/migration/prepare-sale"
+        body = {"source_id": source_id, "lead_id": lead["id"], "channel_id": channel,
+                "external_chat_key": str(account), "total": sum(row["price"] for row in catalog_rows),
+                "parts": [{"story_id": row["story"], "price": row["price"]} for row in catalog_rows]}
+        expect_error(409, lambda: stand.post(url, {**body, "external_chat_key": str(account + 1000000000)}))
+        sale = stand.post(url, body)["sale_id"]
+        assert stand.post(url, body)["sale_id"] == sale
+        assert stand.search("sales", ["id"], lead_id=lead["id"]) == [{"id": sale}]
+        chat = stand.call(f"/records/sales/{sale}/partner_chat")["chat_id"]
+        return sale, channel, account, chat, webhook, stamp
     sale = stand.post(f"/leads/{lead['id']}/create_sale", {})["sale_id"]
     for row in catalog_rows:
         stand.create("sale_line", {
@@ -133,7 +144,7 @@ def main():
             "exact": 1, "ambiguous": 1, "missing": 2,
         }
         with closing(connect(path)) as db:
-            sale, channel, account, chat, _, _ = make_sale(stand, "telegram", telegram, suffix, [night])
+            sale, channel, account, chat, _, _ = make_sale(stand, "telegram", telegram, suffix, [night], source_id=legacy_ids[0])
             photo = upload(stand, sale, "legacy-photo.png", "image/png", qr_sample())
             proof = upload(stand, sale, "legacy-proof.png", "image/png", qr_sample())
             payload = compile_snapshot(db, legacy_ids[0], {
