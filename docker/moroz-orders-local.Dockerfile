@@ -6,6 +6,7 @@ COPY backend/base/crm/chat/models/chat_external_message.py /app/backend/base/crm
 COPY backend/base/crm/chat/routers/webhook.py /app/backend/base/crm/chat/routers/webhook.py
 COPY backend/base/crm/chat/strategies/strategy.py /app/backend/base/crm/chat/strategies/strategy.py
 COPY backend/project_setup.py /app/backend/project_setup.py
+COPY backend/base/crm/moroz_letters/ /app/backend/base/crm/moroz_letters/
 COPY backend/base/crm/moroz_orders/ /app/backend/base/crm/moroz_orders/
 COPY backend/base/crm/video_generation/ /app/backend/base/crm/video_generation/
 COPY backend/base/crm/video_minimax/ /app/backend/base/crm/video_minimax/

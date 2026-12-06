@@ -298,6 +298,8 @@ from backend.base.crm.video_kling.app import KlingSettings, VideoKlingApp
 from backend.base.crm.video_minimax.app import MiniMaxSettings, VideoMiniMaxApp
 from backend.base.crm.partners.app import PartnersApp
 from backend.base.crm.sales.app import SalesApp
+from backend.base.crm.moroz_letters.app import MorozLettersApp
+from backend.base.crm.moroz_letters.models import MorozFamilyLink
 from backend.base.crm.moroz_orders.app import MorozOrdersApp
 from backend.base.crm.moroz_orders.models import (
     MorozBundle, MorozChannel, MorozIncomingEvent, MorozMaterial, MorozOrder, MorozScene, MorozStory, MorozStoryExample, MorozSupportMessage, MorozVariant,
@@ -407,6 +409,7 @@ class Models(ModelsCore, ExtensibleMixin):
     moroz_scene = MorozScene
     moroz_channel = MorozChannel
     moroz_incoming_event = MorozIncomingEvent
+    moroz_family_link = MorozFamilyLink
     moroz_material = MorozMaterial
     moroz_support_message = MorozSupportMessage
     moroz_story = MorozStory
@@ -490,6 +493,7 @@ class Apps(AppsCore):
     video_kling = VideoKlingApp()
     partners = PartnersApp()
     sales = SalesApp()
+    moroz_letters = MorozLettersApp()
     moroz_orders = MorozOrdersApp()
     products = ProductsApp()
     company = CompanyApp()
