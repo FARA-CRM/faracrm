@@ -22,6 +22,10 @@ class Provider(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        if self.path.startswith("/chats/"):
+            dialog = int(self.path.rsplit("/", 1)[-1])
+            return self.answer({"chat_id": dialog, "type": "dialog", "status": "active",
+                                "dialog_with_user": {"user_id": dialog - 1000000000, "is_bot": False}})
         if self.path.startswith("/file/") or self.path.startswith("/material.png"):
             return self.answer(image.getvalue(), "image/png")
         if "getFile" in self.path:

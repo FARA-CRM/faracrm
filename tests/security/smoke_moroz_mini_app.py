@@ -52,8 +52,10 @@ def seed(stand):
     return config
 
 
-def sign(key, user, *, age=0):
+def sign(key, user, *, age=0, chat=None):
     fields = {"user": json.dumps({"id": user}), "auth_date": str(int(time.time()) - age)}
+    if chat is not None:
+        fields["chat"] = json.dumps(chat)
     canonical = "\n".join(f"{key}={value}" for key, value in sorted(fields.items()))
     return urlencode({**fields, "hash": hmac.new(bytes.fromhex(key), canonical.encode(), sha256).hexdigest()})
 
@@ -227,6 +229,28 @@ def verify(config):
             assert len(operator.search("moroz_order", ["id"], channel_id=slot["channel_id"])) == before
             assert len(operator.call(f"/chats/{chat_id}/messages")["data"]) == 2
             print("telegram: first signed Mini App launch created a private route without a bot message")
+        else:
+            newcomer = slot["user"] + 200000000
+            dialog = newcomer + 1000000000
+            launch = {**data, "init_data": sign(key, newcomer, chat={"id": dialog, "type": "DIALOG"})}
+            request = {**launch, "action": "start", "story": slot["story"]}
+            for bad in ({"id": dialog + 1, "type": "DIALOG"}, {"id": dialog, "type": "CHAT"}):
+                expect_error(409, lambda: guest.post(ROUTE, {**request, "init_data": sign(key, newcomer, chat=bad)}))
+            assert guest.post(ROUTE, launch) == {"orders": []}
+            first = guest.post(ROUTE, request)["order"]
+            assert first["stage"] == "photo" and first["id"] != str(draft_sale) and first["bundle_id"]
+            assert guest.post(ROUTE, request)["order"] == first
+            expect_error(404, lambda: guest.post(ROUTE, {**launch, "action": "detail", "id": str(draft_sale)}))
+            first_sale = int(first["id"])
+            chat_id = operator.call(f"/records/sales/{first_sale}/partner_chat")["chat_id"]
+            assert operator.call(f"/chats/{chat_id}/messages")["data"] == []
+            before = len(operator.search("moroz_order", ["id"], channel_id=slot["channel_id"]))
+            update = max_bot(101, newcomer, int(time.time()), "/video")
+            update["message"]["recipient"]["chat_id"] = dialog
+            assert operator.post(slot["webhook"], update)["ok"]
+            assert len(operator.search("moroz_order", ["id"], channel_id=slot["channel_id"])) == before
+            assert len(operator.call(f"/chats/{chat_id}/messages")["data"]) == 2
+            print("max: first signed private dialog verified against provider before order creation")
         print(f"{platform}: private inputs, QR, receipt, frame, voice and video verified")
 
 

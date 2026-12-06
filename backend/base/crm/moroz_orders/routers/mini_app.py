@@ -11,6 +11,8 @@ from typing import Annotated, Literal
 from urllib.parse import parse_qsl
 from uuid import uuid4
 
+from httpx import HTTPError
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, PositiveInt, StringConstraints, model_validator
@@ -96,7 +98,9 @@ def launch_user(data, key):
     account = user.get("id") if isinstance(user, dict) else None
     if type(account) is not int or not 1 <= account < 2**63:
         raise ValueError("Invalid launch user")
-    return str(account)
+    chat = json.loads(fields["chat"]) if "chat" in fields else None
+    dialog = chat.get("id") if isinstance(chat, dict) and chat.get("type") == "DIALOG" else None
+    return str(account), dialog if type(dialog) is int and dialog and -2**63 <= dialog < 2**63 else None
 
 
 def platform_config(platform):
@@ -304,21 +308,42 @@ async def post_support(env, route, body):
     )
 
 
-async def establish_private_route(env, db, channel, kind, user):
+async def establish_private_route(env, db, channel, kind, user, dialog):
     route_query = f"{OWNED_ROUTE} LIMIT 2"
     routes = await db.execute(route_query, (channel, kind, user))
-    if not routes and kind == "telegram" and int(user) < 2**52:
-        # The signed Telegram user ID is also the address of their private bot chat.
+    if routes:
+        return routes
+    if kind == "telegram" and int(user) < 2**52:
+        # The signed Telegram user ID is the address of their private bot chat.
         await restore_route(env, channel, kind, user, user, active_only=True)
-        routes = await db.execute(route_query, (channel, kind, user))
-    return routes
+    elif kind == "max_bot" and dialog is not None:
+        models = env.models
+        record = await models.moroz_channel.sudo().search_one(
+            filter=[("id", "=", channel), ("active", "=", True)], fields=["connector_id"],
+        )
+        connector = await models.chat_connector.sudo().search_one(
+            filter=[("id", "=", record.connector_id.id), ("type", "=", kind), ("active", "=", True)],
+            fields=["id", "type", "access_token", "connector_url"],
+        ) if record else None
+        if not connector:
+            raise HTTPException(503, "MOROZ_MINI_APP_UNAVAILABLE")
+        try:
+            matched = await connector.strategy.private_dialog_matches(connector, dialog, int(user))
+        except (HTTPError, ValueError):
+            raise HTTPException(503, "MOROZ_MINI_APP_MAX_DIALOG_UNAVAILABLE") from None
+        if not matched:
+            raise HTTPException(409, "MOROZ_MINI_APP_OPEN_BOT_CHAT")
+        await restore_route(env, channel, kind, str(dialog), user, active_only=True)
+    else:
+        return []
+    return await db.execute(route_query, (channel, kind, user))
 
 
-async def customer_support(env, channel, kind, user, body):
+async def customer_support(env, channel, kind, user, dialog, body):
     route_query = f"{OWNED_ROUTE} LIMIT 2"
     async with env.apps.db.get_transaction() as db:
         routes = (
-            await establish_private_route(env, db, channel, kind, user) if body.action == "support"
+            await establish_private_route(env, db, channel, kind, user, dialog) if body.action == "support"
             else await db.execute(route_query, (channel, kind, user))
         )
         if len(routes) != 1:
@@ -334,14 +359,14 @@ async def customer_support(env, channel, kind, user, body):
         return {"messages": await support_history(db, route)}
 
 
-async def start_order(env, db, channel, kind, user, code):
+async def start_order(env, db, channel, kind, user, dialog, code):
     route_query = f"{OWNED_ROUTE} LIMIT 2"
     routes = await db.execute(route_query, (channel, kind, user))
-    if not routes and kind == "telegram":
+    if not routes and (kind == "telegram" or dialog is not None):
         catalog = await customer_catalog(env.models, channel, kind)
         if code not in {entry["code"] for entry in catalog["catalog"]}:
             raise HTTPException(404, "MOROZ_MINI_APP_STORY_UNAVAILABLE")
-        routes = await establish_private_route(env, db, channel, kind, user)
+        routes = await establish_private_route(env, db, channel, kind, user, dialog)
     if len(routes) != 1:
         raise HTTPException(409, "MOROZ_MINI_APP_OPEN_BOT_CHAT")
     route = routes[0]
@@ -485,7 +510,7 @@ async def write_order(env, row, body, data, media):
 async def mini_app_orders(request: Request, body: Launch):
     channel, key = platform_config(body.platform)
     try:
-        user = launch_user(body.init_data, key)
+        user, dialog = launch_user(body.init_data, key)
     except (ValueError, TypeError, RecursionError):
         raise HTTPException(401, "MOROZ_MINI_APP_INVALID_LAUNCH") from None
     kind = "telegram" if body.platform == "telegram" else "max_bot"
@@ -493,12 +518,12 @@ async def mini_app_orders(request: Request, body: Launch):
     if body.action == "catalog":
         return JSONResponse(await customer_catalog(env.models, channel, kind), headers=NO_CACHE)
     if body.action in ("support", "support_list"):
-        return JSONResponse(await customer_support(env, channel, kind, user, body), headers=NO_CACHE)
+        return JSONResponse(await customer_support(env, channel, kind, user, dialog, body), headers=NO_CACHE)
     data, media = attachment_content(body)
     order_key = body.id if body.action != "list" else None
     async with env.apps.db.get_transaction() as db:
         if body.action == "start":
-            sale_id = await start_order(env, db, channel, kind, user, body.story)
+            sale_id = await start_order(env, db, channel, kind, user, dialog, body.story)
             candidates = await owned_orders(db, channel, kind, user, None)
             rows = [row for row in candidates if row["sale_id"] == sale_id]
             if len(rows) != 1:

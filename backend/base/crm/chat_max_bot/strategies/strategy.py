@@ -92,6 +92,21 @@ class MaxBotStrategy(ChatStrategyBase):
             )
         return result if isinstance(result, dict) else {}
 
+    async def private_dialog_matches(self, connector: "ChatConnector", chat_id: int, user_id: int) -> bool:
+        if not connector.access_token:
+            return False
+        async with httpx.AsyncClient(timeout=8.0, follow_redirects=False) as client:
+            response = await client.get(self._api_url(connector, f"chats/{chat_id}"), headers=self._headers(connector))
+        if response.status_code in (403, 404):
+            return False
+        response.raise_for_status()
+        chat = response.json()
+        if not isinstance(chat, dict):
+            return False
+        user = chat.get("dialog_with_user")
+        return (chat.get("type") == "dialog" and chat.get("status") == "active" and chat.get("chat_id") == chat_id
+                and isinstance(user, dict) and user.get("user_id") == user_id and user.get("is_bot") is not True)
+
     async def get_or_generate_token(
         self, connector: "ChatConnector"
     ) -> str | None:
