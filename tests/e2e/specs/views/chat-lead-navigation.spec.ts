@@ -48,6 +48,16 @@ test('a customer chat opens its lead, whose chat panel and order use the same cu
   await page.getByTitle(/^(Чат|Chat)$/).click();
   await expect(page.getByText(message, { exact: true })).toBeVisible();
 
+  const fullChat = page.getByRole('link', { name: /^(Открыть полный чат|Open full chat)$/ });
+  await expect(fullChat).toHaveAttribute('href', `/chat?open=${chatId}`);
+  await fullChat.click();
+  await expect(page).toHaveURL(/\/chat\?section=clients$/);
+  await expect(page.getByText(name, { exact: true })).toHaveCount(2);
+  await expect(page.getByText(message, { exact: true }).last()).toBeVisible();
+
+  await page.getByRole('link', { name: /^(Открыть лид клиента|Open customer lead)$/ }).click();
+  await expect(page).toHaveURL(new RegExp(`/leads/${leadId}(?:[?#]|$)`));
+
   const create = page.getByRole('button', { name: /^(Создать заказ|Create order)$/ });
   await create.click();
   await expect(page).toHaveURL(/\/sales\/\d+/);
