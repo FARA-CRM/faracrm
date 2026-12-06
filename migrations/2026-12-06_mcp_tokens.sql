@@ -12,3 +12,7 @@ CREATE TABLE IF NOT EXISTS mcp_tokens (
 );
 
 CREATE INDEX IF NOT EXISTS mcp_tokens_user_id_idx ON mcp_tokens (user_id);
+
+ALTER TABLE mcp_tokens
+    ADD COLUMN IF NOT EXISTS call_window timestamptz,
+    ADD COLUMN IF NOT EXISTS call_count integer NOT NULL DEFAULT 0;
