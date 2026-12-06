@@ -15,7 +15,7 @@ import {
 } from '@/services/api/chat';
 import { useChatFilter } from '../hooks/useChatFilter';
 import { SECTION_META } from '../sections';
-import { ChatSectionOrderModal } from './ChatSectionOrderModal';
+import { NavigationOrderModal } from '@/components/NavigationOrderModal';
 import { FolderModal } from './FolderModal';
 import classes from './ChatSections.module.css';
 
@@ -77,7 +77,7 @@ function Tile({
  */
 export function ChatSections() {
   const { t } = useTranslation('chat');
-  const { filter, open, sectionOrder, setSectionOrder } = useChatFilter();
+  const { filter, open, sectionOrder, hiddenSections, visibleSections, savePreferences } = useChatFilter();
   const [orderEditorOpen, setOrderEditorOpen] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<ChatFolder | null>(null);
@@ -109,12 +109,12 @@ export function ChatSections() {
 
   const handleDelete = (folder: ChatFolder) => {
     deleteBulk({ model: 'chat_folder', ids: [folder.id] });
-    if (filter.folder_id === folder.id) open({ section: sectionOrder[0] });
+    if (filter.folder_id === folder.id) open({ section: visibleSections[0] });
   };
 
   return (
     <Box className={classes.rail}>
-      {sectionOrder.map(section => {
+      {visibleSections.map(section => {
         const { Icon, color, label } = SECTION_META[section];
         return (
           <Tile
@@ -191,11 +191,22 @@ export function ChatSections() {
       />
 
       {orderEditorOpen && (
-        <ChatSectionOrderModal
-          order={sectionOrder}
+        <NavigationOrderModal
+          title={t('sectionOrder.title')}
+          hint={t('sectionOrder.hint')}
+          defaultLabel={t('sectionOrder.default')}
+          items={sectionOrder.map(id => {
+            const { Icon, color, label } = SECTION_META[id];
+            return {
+              id,
+              label: t(`sections.${id}`, label),
+              icon: <Icon size={18} color={`var(--mantine-color-${color}-light-color)`} />,
+            };
+          })}
+          hidden={hiddenSections}
           onClose={() => setOrderEditorOpen(false)}
-          onSave={order => {
-            setSectionOrder(order);
+          onSave={(order, hidden) => {
+            savePreferences(order, hidden);
             setOrderEditorOpen(false);
           }}
         />

@@ -1,33 +1,9 @@
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { useSyncExternalStore } from 'react';
-import { useSelector } from 'react-redux';
-import { selectCurrentSession } from '@/slices/authSlice';
+import { useNavigationPreferences } from '@/hooks/useNavigationPreferences';
 import type { ChatSection } from '@/services/api/chat';
 import { SECTION_META } from '../sections';
 
 const DEFAULT_SECTIONS = Object.keys(SECTION_META) as ChatSection[];
-const ORDER_CHANGED = 'fara-chat-section-order-changed';
-
-function subscribeToSectionOrder(listener: () => void) {
-  window.addEventListener(ORDER_CHANGED, listener);
-  window.addEventListener('storage', listener);
-  return () => {
-    window.removeEventListener(ORDER_CHANGED, listener);
-    window.removeEventListener('storage', listener);
-  };
-}
-
-function readSectionOrder(value: string | null): ChatSection[] {
-  try {
-    const saved: unknown = value ? JSON.parse(value) : null;
-    if (Array.isArray(saved)) {
-      return [...new Set([...saved.filter(section => DEFAULT_SECTIONS.includes(section)), ...DEFAULT_SECTIONS])];
-    }
-  } catch {
-    // Invalid local preferences fall back to the standard order.
-  }
-  return DEFAULT_SECTIONS;
-}
 
 /**
  * Фильтр списка чатов живёт в URL (/chat?section=clients&scope=team&unread=1):
@@ -55,23 +31,14 @@ function parseSection(params: URLSearchParams, defaultSection: ChatSection): Cha
 export function useChatFilter() {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
-  const userId = useSelector(selectCurrentSession)?.user_id?.id;
-  const orderKey = `fara-chat-section-order:${userId ?? 'anonymous'}`;
-  const orderValue = useSyncExternalStore(
-    subscribeToSectionOrder,
-    () => window.localStorage.getItem(orderKey),
-  );
-  const sectionOrder = readSectionOrder(orderValue);
-  const setSectionOrder = (order: ChatSection[]) => {
-    window.localStorage.setItem(orderKey, JSON.stringify(order));
-    window.dispatchEvent(new Event(ORDER_CHANGED));
-  };
-
+  const { order: sectionOrder, hidden: hiddenSections, savePreferences } =
+    useNavigationPreferences('fara-chat-section-order', DEFAULT_SECTIONS);
+  const visibleSections = sectionOrder.filter(section => !hiddenSections.includes(section));
 
   const folderId = params.get('folder_id');
   const connectorId = params.get('connector_id');
   const filter: ChatFilter = {
-    section: parseSection(params, sectionOrder[0]),
+    section: parseSection(params, visibleSections[0]),
     folder_id: folderId ? Number(folderId) : undefined,
     chat_type:
       (params.get('chat_type') as ChatFilter['chat_type']) || undefined,
@@ -97,5 +64,5 @@ export function useChatFilter() {
     navigate(`/chat?${key}=${value}`);
   };
 
-  return { filter, update, open, sectionOrder, setSectionOrder };
+  return { filter, update, open, sectionOrder, hiddenSections, visibleSections, savePreferences };
 }
