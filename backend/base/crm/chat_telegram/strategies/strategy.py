@@ -385,19 +385,24 @@ class TelegramStrategy(ChatStrategyBase):
         callback = raw_message.get("callback_query", {})
         data = callback.get("data", "")
         match = re.fullmatch(r"moroz:(story|bundle):([1-9][0-9]{0,18}):([a-z0-9][a-z0-9-]{0,31})", data)
-        if match:
+        receipt = re.fullmatch(r"moroz:receipt:([1-9][0-9]{0,18})", data)
+        if match or receipt:
             source = callback.get("message", {})
             chat = source.get("chat", {})
             author = callback.get("from", {})
             if (chat.get("type") == "private" and chat.get("id") == author.get("id")
                     and not author.get("is_bot") and callback.get("id") and source.get("date")):
-                action, order_id, code = match.groups()
+                if receipt:
+                    order_id, text = receipt[1], "/receipt"
+                else:
+                    action, order_id, code = match.groups()
+                    text = f"/{action} {code}"
                 raw_message = {
                     "moroz_callback_order": int(order_id),
                     "message": {
                         "message_id": f"callback:{callback['id']}",
                         "from": author, "chat": chat, "date": source["date"],
-                        "text": f"/{action} {code}",
+                        "text": text,
                     },
                 }
         return TelegramMessageAdapter(connector, raw_message)

@@ -86,7 +86,25 @@ def payment(stand, cash, operator, sale_id, event_path, event, account, stamp, s
     expect_error(409, lambda: cash.post(base + "/commands", proof))
     stand.post(event_path, event(6, account, stamp, photo=True))
     assert stand.call(base)["receipt_id"] is None
-    stand.post(event_path, event(7, account, stamp, "/receipt"))
+    if kind == "telegram":
+        order, = stand.search("moroz_order", ["id"], sale_id=sale_id)
+        qr_message, = [row for row in chat if "по QR" in row["body"] and row["attachments"]]
+        external, = stand.search("chat_external_message", ["external_id"], message_id=qr_message["id"])
+        source = event(7, account, stamp)["message"]
+        callback = {
+            "update_id": 70,
+            "callback_query": {"id": f"receipt-{suffix}", "from": source["from"],
+                               "message": {"chat": source["chat"], "date": stamp, "message_id": int(external["external_id"])},
+                               "data": f"moroz:receipt:{order['id']}"},
+        }
+        stale = {**callback, "callback_query": {**callback["callback_query"],
+                 "id": f"stale-receipt-{suffix}", "data": f"moroz:receipt:{order['id'] + 1}"}}
+        assert stand.post(event_path, stale)["ok"]
+        assert not stand.search("moroz_order", ["receipt_pending"], id=order["id"])[0]["receipt_pending"]
+        assert stand.post(event_path, callback)["ok"]
+        assert stand.search("moroz_order", ["receipt_pending"], id=order["id"])[0]["receipt_pending"]
+    else:
+        stand.post(event_path, event(7, account, stamp, "/receipt"))
     stand.post(event_path, event(8, account, stamp, photo=True))
     stand.post(event_path, event(8, account, stamp, photo=True))
     received = stand.call(base)

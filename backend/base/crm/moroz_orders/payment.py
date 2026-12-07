@@ -10,8 +10,10 @@ from .media import load_private_file, picture_info
 log = logging.getLogger(__name__)
 
 
-def payment_instructions(amount):
-    return f"К оплате {amount:.2f} ₽ по QR. После оплаты отправьте /receipt и приложите чек."
+def payment_instructions(amount, *, receipt_button=False):
+    instructions = ("После оплаты нажмите «Отправить подтверждение» и приложите чек."
+                    if receipt_button else "После оплаты отправьте /receipt и приложите чек.")
+    return f"К оплате {amount:.2f} ₽ по QR. {instructions}"
 
 
 async def order_connector(models, order):
@@ -71,8 +73,10 @@ async def send_qr(env, user, sale_id, attachment_id):
         lead_id = sale.lead_id.id if sale.lead_id else None
         external_chat = order.external_chat_key
         amount = sale.amount_total
+        telegram = connector.type == "telegram"
+        instructions = payment_instructions(amount, receipt_button=telegram)
         message = await models.chat_message.sudo().post_message(
-            chat_id=chat_id, author_user_id=user.id, body=payment_instructions(amount),
+            chat_id=chat_id, author_user_id=user.id, body=instructions,
             connector_id=connector.id, lead_id=lead_id,
         )
         attachment = models.attachment(
@@ -85,9 +89,18 @@ async def send_qr(env, user, sale_id, attachment_id):
             update_user_id=user.id,
         ), fields=["state", "qr_state", "qr_attachment_id", "qr_amount", "update_user_id"])
 
+    media_options = {}
+    if telegram:
+        media_options = {
+            "caption": instructions,
+            "reply_markup": {"inline_keyboard": [[{
+                "text": "Отправить подтверждение",
+                "callback_data": f"moroz:receipt:{order.id}",
+            }]]},
+        }
     try:
         external_id, _ = await connector.strategy.sudo().chat_send_message_binary(
-            connector, connector.outbox_account_id, external_chat, attachment,
+            connector, connector.outbox_account_id, external_chat, attachment, **media_options,
         )
         if not external_id:
             raise RuntimeError("Missing external identifier")
@@ -103,9 +116,11 @@ async def send_qr(env, user, sale_id, attachment_id):
         await message.sudo().update(models.chat_message(send_failed=True), fields=["send_failed"])
         raise HTTPException(502, "MOROZ_QR_REQUIRES_REVIEW") from None
 
+    if telegram:
+        return
     try:
         await connector.strategy.sudo().chat_send_message(
-            connector, connector.outbox_account_id, payment_instructions(amount), chat_id=external_chat,
+            connector, connector.outbox_account_id, instructions, chat_id=external_chat,
         )
     except Exception:
         # The QR has already been accepted. The customer can get instructions via /video.
