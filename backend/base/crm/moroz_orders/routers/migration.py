@@ -54,6 +54,7 @@ class MigrationOrder(BaseModel, extra="forbid"):
     bundle_id: PositiveInt | None = None
     parts: list[Part] = Field(default_factory=list, max_length=2)
     blockers: list[Blocker] = Field(default_factory=list, max_length=4)
+    supersede_empty_draft: bool = False
 
 
 class SalePart(BaseModel, extra="forbid"):
@@ -262,12 +263,16 @@ async def migrate(request, body, apply):
     env = request.app.state.env
     models = env.models
     key = f"legacy:core:{body.source_id}"
-    snapshot = body.model_dump_json(exclude={"payment_evidence"}) if body.payment_evidence is None else body.model_dump_json()
+    fingerprint_exclude = {"supersede_empty_draft"}
+    if body.payment_evidence is None:
+        fingerprint_exclude.add("payment_evidence")
+    snapshot = body.model_dump_json(exclude=fingerprint_exclude)
     digest = sha256(snapshot.encode()).hexdigest()
     reference = (f"legacy-evidence:{body.payment_evidence}" if body.payment_evidence
                  else f"legacy-core:{body.source_id}" if body.paid else None)
     _, scoped_chat = await verify_route(request, body)
     async with env.apps.db.get_transaction() as db:
+        await db.execute("SELECT pg_advisory_xact_lock(%s, %s)", (84152, scoped_chat))
         if apply:
             await db.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (key,))
             if body.payment_evidence:
@@ -293,19 +298,39 @@ async def migrate(request, body, apply):
             filter=[("payment_reference", "=", reference)], fields=["id"],
         ):
             reject("MOROZ_MIGRATION_PAYMENT_ALREADY_USED")
+        draft_id = None
         if body.state != "delivered":
             other = await orders.sudo().search_one(filter=[
                 ("channel_id", "=", body.channel_id), ("chat_id", "=", chat_id),
-                ("state", "!=", "delivered"),
+                ("state", "not in", ["delivered", "superseded"]),
             ], fields=["id"])
             if other:
-                reject("MOROZ_MIGRATION_CHAT_HAS_OPEN_ORDER")
+                if not body.supersede_empty_draft:
+                    reject("MOROZ_MIGRATION_CHAT_HAS_OPEN_ORDER")
+                drafts = await db.execute("""
+                    SELECT o.id FROM moroz_order o JOIN sales s ON s.id = o.sale_id
+                    WHERE o.id = %s AND o.state = 'story' AND NOT o.migration_hold
+                      AND o.intake_key LIKE 'chat:%%' AND o.story_id IS NULL AND o.bundle_id IS NULL
+                      AND o.receipt_id IS NULL AND o.result_id IS NULL AND o.circle_id IS NULL
+                      AND o.qr_state = 'idle' AND NOT o.materials_ready
+                      AND s.amount_total = 0 AND s.amount_paid = 0
+                      AND NOT EXISTS (SELECT 1 FROM sale_line WHERE sale_id = s.id)
+                      AND NOT EXISTS (SELECT 1 FROM attachments WHERE res_model = 'sales' AND res_id = s.id)
+                      AND NOT EXISTS (SELECT 1 FROM moroz_material WHERE order_id = o.id)
+                      AND NOT EXISTS (SELECT 1 FROM moroz_variant WHERE order_id = o.id)
+                    FOR UPDATE OF o, s
+                """, (other.id,))
+                if len(drafts) != 1:
+                    reject("MOROZ_MIGRATION_CHAT_HAS_OPEN_ORDER")
+                draft_id = other.id
         blockers = await verify_snapshot(models, body, sale)
         if not apply:
             return response(body, blockers)
         missing = [blocker for blocker in blockers if blocker.endswith("_missing")]
         if missing:
             raise HTTPException(409, detail={"code": "MOROZ_MIGRATION_ASSETS_REQUIRED", "missing": missing})
+        if draft_id is not None:
+            await orders(id=draft_id).sudo().update(orders(state="superseded"), fields=["state"])
         if sale.amount_paid != body.paid:
             await sale.update(models.sale(amount_paid=body.paid), fields=["amount_paid"])
         order_id = await orders.sudo().create(payload=orders(

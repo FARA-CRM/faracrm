@@ -24,6 +24,7 @@ class MorozOrder(AuditMixin, DotModel):
             ("story", "Выбор сюжета"), ("materials", "Ждём материалы"), ("payment", "Ждём оплату"),
             ("paid", "Оплачено"), ("production", "В производстве"),
             ("ready", "Готово"), ("delivered", "Доставлено"),
+            ("superseded", "Заменён при переносе"),
         ],
         required=True, default="materials", index=True,
     )

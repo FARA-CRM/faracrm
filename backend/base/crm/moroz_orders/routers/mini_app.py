@@ -34,7 +34,7 @@ router_public = APIRouter(
 STATUS = {
     "story": "Выберите сюжет", "materials": "Ждём материалы", "payment": "Ждём оплату",
     "paid": "Оплата подтверждена", "production": "Готовим видео", "ready": "Видео готово",
-    "delivered": "Доставлено",
+    "delivered": "Доставлено", "superseded": "Заменён при переносе",
 }
 WRITE_ACTIONS = {"input", "materials_done", "proof", "choice"}
 
