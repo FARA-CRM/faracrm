@@ -314,7 +314,7 @@ async def store_photos(ctx, order, scene=None):
 
 
 async def subscribe_assigned_operator(ctx):
-    if ctx.strategy.strategy_type != "telegram" or not ctx.lead_id or not is_direct(ctx):
+    if not ctx.lead_id or not is_direct(ctx):
         return
     models = ctx.env.models
     channel = await models.moroz_channel.sudo().search_one(
@@ -344,7 +344,7 @@ async def handle_incoming(ctx):
     text = (ctx.adapter.text or "").strip()
     if not ctx.author_partner_id or not ctx.lead_id or not is_direct(ctx):
         return
-    start = ctx.strategy.strategy_type == "telegram" and text in ("/start", "/start video")
+    start = text in ("/start", "/start video")
     if not start and text not in ("/video", "/done", "/receipt", "/examples") and not text.startswith(("/story", "/bundle ", "/frame ", "/voice ")) and not ctx.attachments_payload:
         return
     models = ctx.env.models
