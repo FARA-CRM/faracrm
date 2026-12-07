@@ -314,21 +314,20 @@ async def store_photos(ctx, order, scene=None):
 
 
 async def subscribe_assigned_operator(ctx):
-    if not ctx.lead_id or not is_direct(ctx):
+    if not ctx.lead_id:
         return
     models = ctx.env.models
-    channel = await models.moroz_channel.sudo().search_one(
-        filter=[("connector_id", "=", ctx.connector.id), ("active", "=", True)], fields=["id"],
-    )
-    if not channel:
-        return
     lead = await models.lead.sudo().search_one(
         filter=[("id", "=", ctx.lead_id), ("connector_id", "=", ctx.connector.id)],
         fields=["user_id"],
     )
     if not lead or not lead.user_id:
         return
-    user_id = lead.user_id.id
+    await subscribe_operator(ctx, lead.user_id.id)
+
+
+async def subscribe_operator(ctx, user_id):
+    models = ctx.env.models
     async with ctx.env.apps.db.get_transaction() as db:
         await db.execute("SELECT pg_advisory_xact_lock(%s, %s)", (84152, ctx.chat_id))
         if await ChatMember.get_membership(ctx.chat_id, user_id):
@@ -340,19 +339,15 @@ async def subscribe_assigned_operator(ctx):
         logger.warning("Could not notify operator about chat %s (%s)", ctx.chat_id, type(error).__name__)
 
 
-async def handle_incoming(ctx):
+async def handle_incoming(ctx, channel):
     text = (ctx.adapter.text or "").strip()
-    if not ctx.author_partner_id or not ctx.lead_id or not is_direct(ctx):
+    if not ctx.lead_id:
         return
     start = text in ("/start", "/start video")
     if not start and text not in ("/video", "/done", "/receipt", "/examples") and not text.startswith(("/story", "/bundle ", "/frame ", "/voice ")) and not ctx.attachments_payload:
         return
     models = ctx.env.models
-    channel = await models.moroz_channel.sudo().search_one(
-        filter=[("connector_id", "=", ctx.connector.id), ("active", "=", True)],
-        fields=["id", "funnel_id", "catalog_key", "start_video"],
-    )
-    if not channel or (start and not channel.start_video):
+    if start and not channel.start_video:
         return
     if start:
         text = "/video"

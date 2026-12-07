@@ -98,6 +98,8 @@ class MorozChannel(AuditMixin, DotModel):
     __table__ = "moroz_channel"
 
     start_video: bool = Boolean(default=False)
+    manual_intake: bool = Boolean(default=False)
+    manual_operator_id: "User | None" = Many2one(lambda: env.models.user, ondelete="set null")
     catalog_key: str | None = Char(max_length=32, index=True)
 
     id: int = Integer(primary_key=True)
@@ -107,6 +109,31 @@ class MorozChannel(AuditMixin, DotModel):
     )
     funnel_id: "SaleFunnel | None" = Many2one(lambda: env.models.sale_funnel, ondelete="restrict")
     active: bool = Boolean(default=False)
+
+
+class MorozModerator(AuditMixin, DotModel):
+    __table__ = "moroz_moderator"
+
+    id: int = Integer(primary_key=True)
+    name: str = Char(max_length=100, required=True)
+    account_id: "ChatExternalAccount" = Many2one(
+        lambda: env.models.chat_external_account, required=True, unique=True, ondelete="restrict",
+    )
+    active: bool = Boolean(default=True)
+    new_chats_only: bool = Boolean(default=False)
+
+
+class MorozModeratorDelivery(AuditMixin, DotModel):
+    __table__ = "moroz_moderator_delivery"
+
+    id: int = Integer(primary_key=True)
+    delivery_key: str = Char(max_length=100, required=True, unique=True, copy=False)
+    moderator_id: MorozModerator = Many2one(lambda: env.models.moroz_moderator, required=True, ondelete="restrict")
+    message_id: "ChatMessage" = Many2one(lambda: env.models.chat_message, required=True, ondelete="cascade")
+    state: str = Selection(
+        options=[("sending", "Отправляется"), ("sent", "Отправлено"), ("uncertain", "Требует проверки")],
+        required=True, default="sending",
+    )
 
 
 class MorozMaterial(AuditMixin, DotModel):

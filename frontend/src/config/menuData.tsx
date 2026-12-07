@@ -115,6 +115,7 @@ const menuTree: GroupConfig[] = [
           { id: 'moroz_bundle', to: '/moroz_bundle', label: 'Комплекты' },
           { id: 'moroz_story_example', to: '/moroz_story_example', label: 'Примеры' },
           { id: 'moroz_channel', to: '/moroz_channel', label: 'Каналы заказов' },
+          { id: 'moroz_moderator', to: '/moroz_moderator', label: 'Модераторы Telegram' },
         ],
       },
     ],
