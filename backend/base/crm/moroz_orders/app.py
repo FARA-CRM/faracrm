@@ -29,8 +29,9 @@ class MorozOrdersApp(App):
     }
 
     async def after_chat_incoming(self, context):
-        from .chat_intake import handle_incoming
+        from .chat_intake import handle_incoming, subscribe_assigned_operator
 
+        await subscribe_assigned_operator(context)
         await handle_incoming(context)
 
     async def post_init(self, app):

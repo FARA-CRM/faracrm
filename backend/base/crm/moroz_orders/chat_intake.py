@@ -1,14 +1,18 @@
 """Native Telegram and MAX intake on persisted FARA messages."""
 
+import logging
 import re
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
+from backend.base.crm.chat.models.chat_member import ChatMember
 from backend.base.crm.users.models.users import SYSTEM_USER_ID
 from .creative import choose_variant
 from .bundles import BUNDLE_FIELDS, scenario_prompt, scene_for, start_bundle
 from .media import load_private_file, picture_info, receipt_info
 from .payment import payment_instructions
+
+logger = logging.getLogger(__name__)
 
 CODE = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
 ACTIVE = ("story", "materials", "payment", "paid", "production", "ready")
@@ -307,6 +311,33 @@ async def store_photos(ctx, order, scene=None):
         await materials.sudo().create(payload=materials(order_id=order.id, scene_id=scene.id if scene else None, source_id=entry["id"], attachment_id=target))
         count += 1
     return count
+
+
+async def subscribe_assigned_operator(ctx):
+    if ctx.strategy.strategy_type != "telegram" or not ctx.lead_id or not is_direct(ctx):
+        return
+    models = ctx.env.models
+    channel = await models.moroz_channel.sudo().search_one(
+        filter=[("connector_id", "=", ctx.connector.id), ("active", "=", True)], fields=["id"],
+    )
+    if not channel:
+        return
+    lead = await models.lead.sudo().search_one(
+        filter=[("id", "=", ctx.lead_id), ("connector_id", "=", ctx.connector.id)],
+        fields=["user_id"],
+    )
+    if not lead or not lead.user_id:
+        return
+    user_id = lead.user_id.id
+    async with ctx.env.apps.db.get_transaction() as db:
+        await db.execute("SELECT pg_advisory_xact_lock(%s, %s)", (84152, ctx.chat_id))
+        if await ChatMember.get_membership(ctx.chat_id, user_id):
+            return
+        await models.chat(id=ctx.chat_id)._ensure_membership(ctx.chat_id, user_id)
+    try:
+        await ctx.env.apps.chat.chat_manager.notify_new_chat(user_id, ctx.chat_id)
+    except Exception as error:
+        logger.warning("Could not notify operator about chat %s (%s)", ctx.chat_id, type(error).__name__)
 
 
 async def handle_incoming(ctx):
