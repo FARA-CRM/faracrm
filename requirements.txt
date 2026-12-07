@@ -3,7 +3,7 @@ aioimaplib==2.0.1
 aiomysql==0.3.2
 aiosmtplib==5.1.2
 asyncpg==0.31.0
-docxtpl==0.20.2
+docform==1.1.0
 fastapi==0.141.1
 fpdf2==2.8.9
 # hachoir==3.4.0 # нужен для сторис в телеграм маркетинге

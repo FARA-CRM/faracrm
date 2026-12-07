@@ -22,7 +22,7 @@ import pytest_asyncio
 pytestmark = pytest.mark.integration
 
 docx = pytest.importorskip("docx")
-pytest.importorskip("docxtpl")
+pytest.importorskip("docform")
 
 from backend.base.system.dotorm.dotorm.access import AccessDenied  # noqa: E402
 from backend.base.crm.attachments.models.attachments import (

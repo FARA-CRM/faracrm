@@ -83,7 +83,7 @@ class DocxReportEngine:
         context: dict[str, Any],
     ) -> bytes:
         """Рендерит DOCX-шаблон. Возвращает DOCX bytes."""
-        from docxtpl import DocxTemplate
+        from docform import DocxTemplate
 
         templ = DocxTemplate(
             io.BytesIO(unwrap_content_controls(template_bytes))
@@ -117,7 +117,7 @@ class DocxReportEngine:
         """Имена верхнего уровня, которые читает шаблон: {{ bik }} → bik,
         {%tr for line in order_line %} → order_line. По ним решается,
         какие функции данных вызвать."""
-        from docxtpl import DocxTemplate
+        from docform import DocxTemplate
 
         templ = DocxTemplate(
             io.BytesIO(unwrap_content_controls(template_bytes))
