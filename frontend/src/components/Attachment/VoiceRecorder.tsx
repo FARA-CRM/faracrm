@@ -98,36 +98,47 @@ export function VoiceRecorder({
     const id = ++request.current;
     let stream: MediaStream | undefined;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: true,
-        video: kind === 'video' && {
-          width: { ideal: 640 },
-          height: { ideal: 480 },
-          facingMode: 'user',
-        },
-      });
+      if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+        notifications.show({ message: t('recordingUnavailable'), color: 'red', position: 'top-center' });
+        return;
+      }
+      const video = kind === 'video' && {
+        width: { ideal: 640 },
+        height: { ideal: 480 },
+        facingMode: 'user',
+      };
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true, video });
+      } catch (error) {
+        if (kind !== 'video' || !(error instanceof DOMException) || error.name !== 'NotFoundError') {
+          throw error;
+        }
+        stream = await navigator.mediaDevices.getUserMedia({ video });
+        if (id === request.current) {
+          notifications.show({ message: t('recordingWithoutMicrophone'), color: 'yellow', position: 'top-center' });
+        }
+      }
       if (id !== request.current) {
         stream.getTracks().forEach(track => track.stop());
         return;
       }
 
-      const mimeType = [`${kind}/webm`, `${kind}/mp4`].find(type =>
+      const preferredType = [`${kind}/webm`, `${kind}/mp4`].find(type =>
         MediaRecorder.isTypeSupported(type),
       );
-      if (!mimeType) throw new Error('Unsupported recording format');
-
-      const recorder = new MediaRecorder(stream, { mimeType });
+      const recorder = new MediaRecorder(stream, preferredType ? { mimeType: preferredType } : undefined);
       const chunks: Blob[] = [];
       recorder.ondataavailable = event => {
         if (event.data.size) chunks.push(event.data);
       };
       recorder.onstop = () => {
         recorder.stream.getTracks().forEach(track => track.stop());
+        const mimeType = (recorder.mimeType || chunks[0]?.type || preferredType || `${kind}/webm`).split(';')[0];
         const file = new Blob(chunks, { type: mimeType });
         setStopping(false);
         if (!file.size) {
           reset();
-          notifications.show({ message: t('recordingFailed'), color: 'red' });
+          notifications.show({ message: t('recordingFailed'), color: 'red', position: 'top-center' });
           return;
         }
         setPreviewUrl(URL.createObjectURL(file));
@@ -142,15 +153,22 @@ export function VoiceRecorder({
       };
       recorder.onerror = () => {
         reset();
-        notifications.show({ message: t('recordingFailed'), color: 'red' });
+        notifications.show({ message: t('recordingFailed'), color: 'red', position: 'top-center' });
       };
       recorder.start();
       media.current = recorder;
       setMode(kind);
-    } catch {
+    } catch (error) {
       stream?.getTracks().forEach(track => track.stop());
       if (id === request.current) {
-        notifications.show({ message: t('recordingFailed'), color: 'red' });
+        const name = error instanceof DOMException ? error.name : '';
+        const messages: Record<string, string> = {
+          NotAllowedError: 'recordingPermissionDenied',
+          SecurityError: 'recordingPermissionDenied',
+          NotFoundError: kind === 'video' ? 'recordingCameraMissing' : 'recordingMicrophoneMissing',
+          NotReadableError: 'recordingDeviceBusy',
+        };
+        notifications.show({ message: t(messages[name] ?? 'recordingFailed'), color: 'red', position: 'top-center' });
       }
     } finally {
       if (id === request.current) setStarting(false);

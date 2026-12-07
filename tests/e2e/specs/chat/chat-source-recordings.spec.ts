@@ -153,6 +153,32 @@ test('recordings use the selected messenger and show delivery failures', async (
   await expect(page.getByText(/не удалось отправить запись|could not send recording/i)).toBeVisible();
 });
 
+test('video distinguishes blocked camera access from a missing microphone', async ({ page }) => {
+  await page.addInitScript(() => {
+    const devices = navigator.mediaDevices;
+    const getUserMedia = devices.getUserMedia.bind(devices);
+    let requests = 0;
+    devices.getUserMedia = async constraints => {
+      if (++requests === 1) throw new DOMException('Permission denied', 'NotAllowedError');
+      if (constraints?.audio) throw new DOMException('No microphone', 'NotFoundError');
+      return getUserMedia(constraints);
+    };
+  });
+  const { outgoing } = await openChat(page, { width: 1280, height: 800 });
+  await selectTab(page, 'Telegram');
+  const record = page.getByRole('button', { name: /record video|записать видео/i });
+  await record.click();
+  await expect(page.getByText(/allow camera and microphone access|разрешите камеру и микрофон/i)).toBeVisible();
+  await record.click();
+  await expect(page.getByText(/video will be recorded without sound|видео будет записано без звука/i)).toBeVisible();
+  const stop = page.getByRole('button', { name: /stop recording|остановить запись/i });
+  await expect(stop).toBeVisible();
+  await page.waitForTimeout(650);
+  await stop.click();
+  await expect(page.locator('video[src^="blob:"]')).toBeVisible();
+  expect(outgoing).toHaveLength(0);
+});
+
 for (const viewport of [
   { width: 360, height: 800 },
   { width: 768, height: 1024 },
