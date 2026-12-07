@@ -1,3 +1,4 @@
+import { ChatLeadsMenu } from './ChatLeadsMenu';
 import { ViewSettingsPopover } from './ViewSettingsPopover';
 import { CallButton } from './CallButton';
 import { useSelector } from 'react-redux';
@@ -159,6 +160,7 @@ export function ChatHeader({
         </Group>
 
         <Group gap="xs" wrap="nowrap">
+          <ChatLeadsMenu key={chat.id} chat={chat} />
           {/* Call button — только в direct-чате между юзерами */}
           {otherUser && (
             <CallButton peer={{ id: otherUser.id, name: otherUser.name }} />

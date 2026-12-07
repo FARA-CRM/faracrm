@@ -38,6 +38,7 @@ import { useFormFieldProviders, withRequired } from './formFieldProviders';
 export const Form = <RecordType extends FaraRecord>({
   model,
   isCreateForm,
+  createPrefill,
   parentFieldName,
   parentForm,
   modalClose,
@@ -52,6 +53,7 @@ export const Form = <RecordType extends FaraRecord>({
 }: {
   model: string;
   isCreateForm?: boolean;
+  createPrefill?: Partial<RecordType>;
   parentFieldName?: string;
   parentForm?: UseFormReturnType<FaraRecord>;
   parentId?: number;
@@ -224,7 +226,8 @@ export const Form = <RecordType extends FaraRecord>({
       // }
 
       form.resetDirty(formData.data);
-      // form.resetDirty(form.getValues());
+      // Prefilled values are explicit inputs, so create must submit them.
+      if (isCreateForm && createPrefill) form.setValues(createPrefill);
 
       const components = getComponentsFromChildren(
         children,
@@ -233,7 +236,7 @@ export const Form = <RecordType extends FaraRecord>({
       );
       setChildrenNew(components);
     }
-  }, [data, dataDefault]);
+  }, [data, dataDefault, isCreateForm, createPrefill]);
 
   // Подписи из разметки — для списка незаполненных полей при сохранении
   const labels = useMemo(() => getFieldLabels(children), [children]);

@@ -1,3 +1,5 @@
+import { useMemo } from 'react';
+import { useLocation } from 'react-router-dom';
 import { Form } from '@/components/Form/Form';
 import { Field } from '@/components/List/Field';
 import { ViewFormProps } from '@/route/type';
@@ -29,9 +31,17 @@ import { CreateSaleButton } from './CreateSaleButton';
  * остальное — во вкладках (FormTabs).
  */
 export function ViewFormLeads(props: ViewFormProps) {
+  const { pathname, state } = useLocation();
+  const createPrefill = useMemo(() => {
+    const partner = state?.leadPartner;
+    if (pathname !== '/leads/create' || !Number.isSafeInteger(partner?.id)
+        || partner.id <= 0 || typeof partner.name !== 'string') return undefined;
+    return { partner_id: { id: partner.id, name: partner.name } };
+  }, [pathname, state]);
   return (
     <Form<LeadRecord>
       model="leads"
+      createPrefill={props.modalClose ? undefined : createPrefill}
       {...props}
       actions={
         <>
