@@ -76,7 +76,7 @@ class TelegramStrategy(ChatStrategyBase):
 
         payload = {
             "url": connector.webhook_url,
-            "allowed_updates": json.dumps(["message"]),
+            "allowed_updates": json.dumps(["message", "callback_query"]),
             "drop_pending_updates": False,
         }
 
@@ -154,6 +154,8 @@ class TelegramStrategy(ChatStrategyBase):
         recipients_ids: list | None = None,
         thread_message_id: str | None = None,
         attachments: list | None = None,
+        *,
+        reply_markup: dict | None = None,
     ) -> Tuple[str, str]:
         """
         Отправить текстовое сообщение в Telegram.
@@ -183,6 +185,8 @@ class TelegramStrategy(ChatStrategyBase):
             "chat_id": str(chat_id),
             "text": clean_text,
         }
+        if reply_markup:
+            payload["reply_markup"] = json.dumps(reply_markup)
 
         async with httpx.AsyncClient(timeout=self.TIMEOUT) as client:
             response = await client.post(url, data=payload)
@@ -213,6 +217,7 @@ class TelegramStrategy(ChatStrategyBase):
         recipients_ids: list | None = None,
         *,
         caption: str | None = None,
+        reply_markup: dict | None = None,
     ) -> Tuple[str, str]:
         """
         Отправить изображение, видео или документ в Telegram.
@@ -255,6 +260,8 @@ class TelegramStrategy(ChatStrategyBase):
         data = {"chat_id": str(chat_id)}
         if caption:
             data["caption"] = caption
+        if reply_markup:
+            data["reply_markup"] = json.dumps(reply_markup)
 
         async with httpx.AsyncClient(timeout=self.TIMEOUT) as client:
             response = await client.post(url, data=data, files=files)
@@ -375,4 +382,22 @@ class TelegramStrategy(ChatStrategyBase):
         self, connector: "ChatConnector", raw_message: dict
     ) -> TelegramMessageAdapter:
         """Создать адаптер для сообщения Telegram."""
+        callback = raw_message.get("callback_query", {})
+        data = callback.get("data", "")
+        match = re.fullmatch(r"moroz:(story|bundle):([1-9][0-9]{0,18}):([a-z0-9][a-z0-9-]{0,31})", data)
+        if match:
+            source = callback.get("message", {})
+            chat = source.get("chat", {})
+            author = callback.get("from", {})
+            if (chat.get("type") == "private" and chat.get("id") == author.get("id")
+                    and not author.get("is_bot") and callback.get("id") and source.get("date")):
+                action, order_id, code = match.groups()
+                raw_message = {
+                    "moroz_callback_order": int(order_id),
+                    "message": {
+                        "message_id": f"callback:{callback['id']}",
+                        "from": author, "chat": chat, "date": source["date"],
+                        "text": f"/{action} {code}",
+                    },
+                }
         return TelegramMessageAdapter(connector, raw_message)

@@ -55,7 +55,11 @@ def chat_id(body, content_type):
 
 
 def private_message_chat(update):
-    chat = update.get("message", {}).get("chat", {})
+    callback = update.get("callback_query", {})
+    message = update.get("message") or callback.get("message", {})
+    chat = message.get("chat", {})
+    if callback and callback.get("from", {}).get("id") != chat.get("id"):
+        return None
     return str(chat["id"]) if chat.get("type") == "private" and "id" in chat else None
 
 
@@ -122,6 +126,14 @@ class TelegramRelay:
             if not accepted:
                 paused_chats.add(recipient)
                 continue
+            callback = json.loads(payload).get("callback_query", {})
+            if callback.get("id"):
+                try:
+                    upstream(f"{API}/bot{self.token}/answerCallbackQuery",
+                             data=json.dumps({"callback_query_id": callback["id"]}).encode(),
+                             headers={"Content-Type": "application/json"}, timeout=5)
+                except (OSError, ValueError):
+                    pass
             with db:
                 db.execute("UPDATE updates SET state='forwarded' WHERE id=? AND state='pending'", (update_id,))
 

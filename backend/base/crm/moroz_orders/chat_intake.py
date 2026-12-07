@@ -18,6 +18,13 @@ STORY_FIELDS = ["id", "code", "name", "description", "product_id"]
 
 
 @dataclass(frozen=True)
+class TelegramStoryMenu:
+    order_id: int
+    stories: list
+    bundles: list
+
+
+@dataclass(frozen=True)
 class ExampleReply:
     story_id: int
 
@@ -95,12 +102,17 @@ async def available_stories(models, catalog_key, code=None):
             yield story, product
 
 
-async def choices(models, catalog_key):
-    lines = [f"/story {story.code} — {story.name}" async for story, _ in available_stories(models, catalog_key)]
+async def choices(ctx, catalog_key, order_id):
+    models = ctx.env.models
+    stories = [entry async for entry in available_stories(models, catalog_key)]
+    lines = [f"/story {story.code} — {story.name}" for story, _ in stories]
     bundles = await models.moroz_bundle.sudo().search(
         filter=[("active", "=", True), ("catalog_key", "=", catalog_key)], fields=BUNDLE_FIELDS, limit=10,
     )
-    lines.extend(f"/bundle {bundle.code} — {bundle.name}" for bundle in bundles if CODE.fullmatch(bundle.code))
+    bundles = [bundle for bundle in bundles if CODE.fullmatch(bundle.code)]
+    if (stories or bundles) and ctx.strategy.strategy_type == "telegram":
+        return TelegramStoryMenu(order_id, stories, bundles)
+    lines.extend(f"/bundle {bundle.code} — {bundle.name}" for bundle in bundles)
     return "Выберите сюжет командой:\n" + "\n".join(lines) if lines else "Доступных сюжетов пока нет."
 
 
@@ -126,6 +138,9 @@ async def order_request(ctx, channel, text, db):
         filter=[("channel_id", "=", channel.id), ("chat_id", "=", ctx.chat_id), ("state", "in", list(ACTIVE))],
         fields=ORDER_FIELDS,
     )
+    callback_order = ctx.adapter.raw.get("moroz_callback_order")
+    if callback_order is not None and (not order or callback_order != order.id):
+        return "Это меню уже устарело. Откройте актуальную заявку командой /video."
     if order and order.migration_hold:
         return "Заявка на проверке переноса. Продолжить поможет оператор."
     if text == "/video":
@@ -138,12 +153,12 @@ async def order_request(ctx, channel, text, db):
             if not lead:
                 return "Не удалось открыть заявку. Напишите в приёмную."
             sale_id = await lead.create_sale(funnel_id=channel.funnel_id.id if channel.funnel_id else None)
-            await orders.sudo().create(payload=orders(
+            order_id = await orders.sudo().create(payload=orders(
                 sale_id=sale_id, intake_key=f"chat:{ctx.connector.id}:{ctx.message.id}",
                 state="story", channel_id=channel.id, chat_id=ctx.chat_id,
                 external_chat_key=str(ctx.adapter.chat_id),
             ))
-            return await choices(models, channel.catalog_key)
+            return await choices(ctx, channel.catalog_key, order_id)
         if not order.external_chat_key:
             sale = await models.sale.sudo().search_one(
                 filter=[("id", "=", order.sale_id.id), ("partner_id", "=", ctx.author_partner_id)],
@@ -155,7 +170,7 @@ async def order_request(ctx, channel, text, db):
                 orders(external_chat_key=str(ctx.adapter.chat_id)), fields=["external_chat_key"],
             )
         if order.state == "story":
-            return await choices(models, channel.catalog_key)
+            return await choices(ctx, channel.catalog_key, order.id)
         if order.state == "payment" and order.qr_state == "sent":
             return "Чек уже принят, оператор его проверит." if order.receipt_id else payment_instructions(order.qr_amount)
         if order.bundle_id and order.active_scene_id and order.state in ("materials", "production"):
@@ -216,7 +231,7 @@ async def order_request(ctx, channel, text, db):
             return "Сюжет уже выбран. Для изменения напишите в приёмную."
         parts = text.split()
         if len(parts) != 2 or not CODE.fullmatch(parts[1]):
-            return await choices(models, channel.catalog_key)
+            return await choices(ctx, channel.catalog_key, order.id)
         return await start_bundle(models, order, parts[1], channel.catalog_key)
 
     if text.startswith("/story"):
@@ -224,10 +239,10 @@ async def order_request(ctx, channel, text, db):
             return "Сюжет уже выбран. Для изменения напишите в приёмную."
         parts = text.split()
         if len(parts) != 2 or not CODE.fullmatch(parts[1]):
-            return await choices(models, channel.catalog_key)
+            return await choices(ctx, channel.catalog_key, order.id)
         match = await anext(available_stories(models, channel.catalog_key, code=parts[1]), None)
         if not match:
-            return await choices(models, channel.catalog_key)
+            return await choices(ctx, channel.catalog_key, order.id)
         story, product = match
         if not await select_story(models, order, story, product):
             return "Сюжет сейчас недоступен. Выберите другой."
@@ -331,6 +346,11 @@ async def handle_incoming(ctx):
         return
     # FARA sends and stores the reply through the same connector as the input.
     user = await models.user.sudo().search_one(filter=[("id", "=", SYSTEM_USER_ID)], fields=["id", "name"])
+    if isinstance(reply, TelegramStoryMenu):
+        from .telegram_menu import send_story_menu
+
+        await send_story_menu(ctx, user, reply, story_examples)
+        return
     if isinstance(reply, ExampleReply):
         await send_examples(ctx, user, reply)
         return
