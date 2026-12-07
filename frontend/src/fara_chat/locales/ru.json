@@ -3,6 +3,8 @@
   "openCustomerLead": "Открыть лид клиента",
   "customerLeadsUnavailable": "Лиды недоступны",
   "createCustomerLead": "Создать лид",
+  "listChannelLabels": "Значки каналов в списке чатов",
+  "headerChannelLabels": "Значки каналов в шапке чата",
   "menu": {
     "chats": "Чаты",
     "chat_connector": "Коннекторы",

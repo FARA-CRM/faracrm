@@ -1,5 +1,6 @@
 import { ChatLeadsMenu } from './ChatLeadsMenu';
-import { ViewSettingsPopover } from './ViewSettingsPopover';
+import { useLocalStorage } from '@mantine/hooks';
+import { ChatChannelLabels } from './ChatChannelLabels';
 import { CallButton } from './CallButton';
 import { useSelector } from 'react-redux';
 import type { RootState } from '@store/store';
@@ -53,10 +54,14 @@ export function ChatHeader({
   const currentUserId = useSelector(
     (s: RootState) => s.auth.session?.user_id?.id ?? 0,
   );
-  // «Показывать удалённые» — только админам, как в ViewSettingsPopover.
+  // Удалённые сообщения видны только администратору.
   const isAdmin = useSelector(
     (s: RootState) => !!s.auth.session?.user_id?.is_admin,
   );
+  const [showChannelLabels, setShowChannelLabels] = useLocalStorage({
+    key: `fara-chat-header-channel-labels:${currentUserId}`,
+    defaultValue: true,
+  });
   const otherUser =
     chat.chat_type === 'direct'
       ? members.find(
@@ -147,9 +152,12 @@ export function ChatHeader({
           </Box>
 
           <Box style={{ overflow: 'hidden' }}>
-            <Text fw={600} truncate>
-              {displayName}
-            </Text>
+            <Group gap={6} wrap="nowrap">
+              <Text fw={600} truncate>
+                {displayName}
+              </Text>
+              {showChannelLabels && <ChatChannelLabels connectors={chat.connectors} />}
+            </Group>
             <Text
               size="sm"
               c={typingUsers.length > 0 ? 'blue' : 'dimmed'}
@@ -187,24 +195,6 @@ export function ChatHeader({
               <IconSearch size={20} />
             </ActionIcon>
 
-            {/* Soft-delete: show deleted messages (admin only) */}
-            <ViewSettingsPopover
-              size="lg"
-              variant="subtle"
-              title={t('chatSettings')}
-              options={[
-                {
-                  key: 'showDeletedMessages',
-                  label: t(
-                    'showDeletedMessages',
-                    'Показывать удалённые сообщения',
-                  ),
-                  checked: showDeletedMessages,
-                  onChange: v => onToggleShowDeletedMessages?.(v),
-                  adminOnly: true,
-                },
-              ]}
-            />
           </Group>
 
           {/* More options menu */}
@@ -227,20 +217,27 @@ export function ChatHeader({
                   onClick={onSearch}>
                   {t('search')}
                 </Menu.Item>
-                {isAdmin && (
-                  <Menu.Item
-                    leftSection={<IconEye size={16} />}
-                    rightSection={
-                      showDeletedMessages ? <IconCheck size={16} /> : undefined
-                    }
-                    onClick={() =>
-                      onToggleShowDeletedMessages?.(!showDeletedMessages)
-                    }>
-                    {t('showDeletedMessages', 'Показывать удалённые сообщения')}
-                  </Menu.Item>
-                )}
                 <Menu.Divider />
               </Box>
+
+              <Menu.Item
+                leftSection={<IconEye size={16} />}
+                rightSection={showChannelLabels ? <IconCheck size={16} /> : undefined}
+                onClick={() => setShowChannelLabels(value => !value)}>
+                {t('headerChannelLabels')}
+              </Menu.Item>
+              {isAdmin && (
+                <Menu.Item
+                  leftSection={<IconEye size={16} />}
+                  rightSection={
+                    showDeletedMessages ? <IconCheck size={16} /> : undefined
+                  }
+                  onClick={() =>
+                    onToggleShowDeletedMessages?.(!showDeletedMessages)
+                  }>
+                  {t('showDeletedMessages', 'Показывать удалённые сообщения')}
+                </Menu.Item>
+              )}
 
               {/* Добавление участников теперь через настройки чата */}
 
