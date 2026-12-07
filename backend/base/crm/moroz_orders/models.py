@@ -111,6 +111,16 @@ class MorozChannel(AuditMixin, DotModel):
     active: bool = Boolean(default=False)
 
 
+class MorozCatalogGallery(AuditMixin, DotModel):
+    __table__ = "moroz_catalog_gallery"
+
+    id: int = Integer(primary_key=True)
+    message_id: "ChatMessage" = Many2one(
+        lambda: env.models.chat_message, required=True, unique=True, ondelete="cascade",
+    )
+    position: int = Integer(default=0, required=True)
+
+
 class MorozModerator(AuditMixin, DotModel):
     __table__ = "moroz_moderator"
 

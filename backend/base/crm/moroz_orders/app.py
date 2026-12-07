@@ -29,6 +29,11 @@ class MorozOrdersApp(App):
         },
     }
 
+    async def handle_chat_callback(self, env, connector, payload):
+        from .catalog_gallery import handle_callback
+
+        return await handle_callback(env, connector, payload)
+
     async def after_chat_incoming(self, context):
         from .chat_intake import handle_incoming, is_direct, subscribe_assigned_operator
         from .manual import manual_incoming

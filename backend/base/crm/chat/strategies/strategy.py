@@ -213,6 +213,14 @@ class ChatStrategyBase(ABC):
             Ответ для провайдера
         """
         try:
+            if payload.get("callback_query") or payload.get("update_type") == "message_callback":
+                for code in env.apps.get_names():
+                    if not env.is_installed(code):
+                        continue
+                    handler = getattr(env.apps.get(code), "handle_chat_callback", None)
+                    if handler and await handler(env, connector, payload):
+                        return {"ok": True}
+
             # 1. Создаём адаптер сообщения
             adapter = self.create_message_adapter(connector, payload)
 

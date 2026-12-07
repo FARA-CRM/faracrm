@@ -283,6 +283,20 @@ class TelegramStrategy(ChatStrategyBase):
 
             return message_id, str(chat_id)
 
+    async def edit_catalog_preview(self, connector, chat_key, message_key, attachment, caption, keyboard):
+        media_type = "video" if attachment.mimetype == "video/mp4" else "photo"
+        form = {
+            "chat_id": chat_key, "message_id": message_key,
+            "media": json.dumps({"type": media_type, "media": "attach://preview", "caption": caption}),
+            "reply_markup": json.dumps({"inline_keyboard": keyboard}),
+        }
+        files = {"preview": (attachment.name, attachment.content, attachment.mimetype)}
+        async with httpx.AsyncClient(timeout=self.TIMEOUT) as client:
+            response = await client.post(self._get_api_url(connector, "editMessageMedia"), data=form, files=files)
+        response.raise_for_status()
+        if not response.json().get("ok"):
+            raise ValueError("Telegram did not acknowledge the preview update")
+
     async def chat_send_video_note(
         self, connector, chat_id: str, attachment: "Attachment", *, length: int | None = 640,
     ) -> str:

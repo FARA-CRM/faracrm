@@ -20,6 +20,15 @@ def normalize(event, bot_id):
                 and sender.get("user_id") and sender["user_id"] != bot_id and not sender.get("is_bot")
                 and (message.get("body") or {}).get("mid")):
             return event
+    if kind == "message_callback":
+        callback = event.get("callback") or {}
+        sender = callback.get("user") or {}
+        recipient = (event.get("message") or {}).get("recipient") or {}
+        payload = callback.get("payload")
+        if (isinstance(payload, str) and payload.startswith("moroz-gallery:") and callback.get("callback_id")
+                and recipient.get("chat_type") == "dialog" and recipient.get("chat_id")
+                and sender.get("user_id") and sender["user_id"] != bot_id and not sender.get("is_bot")):
+            return event
     if kind != "bot_started":
         return None
     sender = event.get("user") or {}
@@ -57,7 +66,7 @@ def run(client, bot_id, url, queue, initial_marker):
         while True:
             try:
                 row = db.execute("SELECT marker FROM cursor WHERE id=1").fetchone()
-                params = {"limit": 50, "timeout": 12, "types": "bot_started,message_created"}
+                params = {"limit": 50, "timeout": 12, "types": "bot_started,message_created,message_callback"}
                 if row:
                     params["marker"] = row[0]
                 batch = client.request("GET", "/updates", params=params, timeout=22)

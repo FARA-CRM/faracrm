@@ -302,7 +302,7 @@ from backend.base.crm.moroz_letters.app import MorozLettersApp
 from backend.base.crm.moroz_letters.models import MorozFamilyInvite, MorozFamilyLink, MorozLetterArchive, MorozLetterDelivery
 from backend.base.crm.moroz_orders.app import MorozOrdersApp
 from backend.base.crm.moroz_orders.models import (
-    MorozBundle, MorozChannel, MorozIncomingEvent, MorozMaterial, MorozModerator, MorozModeratorDelivery, MorozOrder, MorozScene, MorozStory, MorozStoryExample, MorozSupportMessage, MorozVariant,
+    MorozBundle, MorozCatalogGallery, MorozChannel, MorozIncomingEvent, MorozMaterial, MorozModerator, MorozModeratorDelivery, MorozOrder, MorozScene, MorozStory, MorozStoryExample, MorozSupportMessage, MorozVariant,
 )
 from backend.base.crm.products.app import ProductsApp
 from backend.base.crm.company.app import CompanyApp
@@ -407,6 +407,7 @@ class Models(ModelsCore, ExtensibleMixin):
     moroz_order = MorozOrder
     moroz_bundle = MorozBundle
     moroz_scene = MorozScene
+    moroz_catalog_gallery = MorozCatalogGallery
     moroz_channel = MorozChannel
     moroz_incoming_event = MorozIncomingEvent
     moroz_moderator = MorozModerator

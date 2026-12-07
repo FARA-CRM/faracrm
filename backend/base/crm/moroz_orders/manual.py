@@ -2,48 +2,11 @@
 
 import logging
 
-from backend.base.crm.users.models.users import SYSTEM_USER_ID
-
-from .chat_intake import available_stories, public_link, story_examples, subscribe_operator
+from .catalog_gallery import send_catalog_gallery
+from .chat_intake import subscribe_operator
 from .media import load_private_file
-from .telegram_menu import select_preview
 
 logger = logging.getLogger(__name__)
-
-
-async def send_catalog(ctx, channel):
-    models = ctx.env.models
-    user = await models.user.sudo().get(SYSTEM_USER_ID, fields=["id", "name"])
-    stories = [story async for story, _ in available_stories(models, channel.catalog_key)]
-    heading = ("Вот примеры видеопоздравлений. Если захотите заказать, напишите прямо в этот чат."
-               if stories else "Примеры пока недоступны. Напишите в этот чат, и мы поможем.")
-    await models.chat_message.sudo().send(
-        chat_id=ctx.chat_id, author=user, body=heading, files=[], connector_id=ctx.connector.id,
-    )
-    for story in stories:
-        examples = await story_examples(models, story.id)
-        body = f"{story.name}\n\n{story.description}"
-        preview = await select_preview(models, examples)
-        if not preview:
-            links = [example.public_url for example in examples if public_link(example.public_url)]
-            await models.chat_message.sudo().send(
-                chat_id=ctx.chat_id, author=user, body="\n\n".join([body, *links]), files=[],
-                connector_id=ctx.connector.id,
-            )
-            continue
-        data, ext, mime = preview
-        async with ctx.env.apps.db.get_transaction():
-            message = await models.chat_message.sudo().post_message(
-                chat_id=ctx.chat_id, author_user_id=user.id, body=body[:1024],
-                connector_id=ctx.connector.id,
-            )
-            attachment = models.attachment(
-                name=f"example-{story.code}.{ext}", mimetype=mime, content=data,
-                res_model="chat_message", res_id=message.id, public=False,
-            )
-            attachment.id = await models.attachment.sudo().create(payload=attachment)
-        if not await message.sudo()._send_external(ctx.connector.id, user.id, [attachment]):
-            await message.sudo().update(models.chat_message(send_failed=True), fields=["send_failed"])
 
 
 async def notify_moderators(ctx):
@@ -128,5 +91,5 @@ async def manual_incoming(ctx, channel):
         await subscribe_operator(ctx, channel.manual_operator_id.id)
     text = (ctx.adapter.text or "").strip().split()
     if text and text[0].lower().split("@", 1)[0] in ("/start", "/video", "/examples"):
-        await send_catalog(ctx, channel)
+        await send_catalog_gallery(ctx, channel)
     await notify_moderators(ctx)

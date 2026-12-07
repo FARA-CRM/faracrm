@@ -66,6 +66,17 @@ class Provider(BaseHTTPRequestHandler):
             return self.answer({"token": f"fixture-file-{counter}"})
         if self.path == "/upload-target/image":
             return self.answer({"photos": {"fixture": {"token": f"fixture-photo-{counter}"}}})
+        if self.path.endswith("/editMessageMedia"):
+            if not all(token in request for token in (b"attach://preview", b"message_id", b"moroz-gallery:")):
+                self.send_error(400)
+                return
+            return self.answer({"ok": True, "result": {"message_id": counter}})
+        if self.path.startswith("/answers?callback_id="):
+            message = json.loads(request)["message"]
+            if [x["type"] for x in message["attachments"]] != ["video", "inline_keyboard"]:
+                self.send_error(400)
+                return
+            return self.answer({"success": True})
         if "sendMessage" in self.path or "sendPhoto" in self.path or "sendVideo" in self.path or "sendDocument" in self.path:
             return self.answer({"ok": True, "result": {"message_id": counter}})
         self.answer({"message": {"body": {"mid": f"fixture-out-{counter}"}}})

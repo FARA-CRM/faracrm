@@ -350,6 +350,32 @@ class MaxBotStrategy(ChatStrategyBase):
             f"MAX sendMessage(file) failed after retries: {last_error}"
         )
 
+    async def catalog_preview(self, connector, chat_key, attachment, caption, keyboard, callback_id=None):
+        kind = self._attachment_type(attachment.mimetype)
+        payload = await self._upload_attachment(connector, kind, attachment.name, attachment.content, attachment.mimetype)
+        content = [{"type": kind, "payload": payload}]
+        if keyboard:
+            content.append({"type": "inline_keyboard", "payload": {"buttons": keyboard}})
+        message = {"text": caption, "attachments": content, "notify": not bool(callback_id)}
+        path, params, body = ("answers", {"callback_id": callback_id}, {"message": message}) if callback_id else (
+            "messages", {"chat_id": chat_key}, message,
+        )
+        async with httpx.AsyncClient(timeout=self.TIMEOUT) as client:
+            for attempt in range(self.UPLOAD_RETRY):
+                response = await client.post(
+                    self._api_url(connector, path), params=params, headers=self._headers(connector), json=body,
+                )
+                if response.status_code < 400:
+                    result = self._raise_for_error(response, path)
+                    if not callback_id:
+                        return self._extract_mid(result)
+                    if result.get("success"):
+                        return None
+                if "not.ready" not in response.text or attempt + 1 == self.UPLOAD_RETRY:
+                    self._raise_for_error(response, path)
+                    raise ValueError("MAX did not acknowledge the preview update")
+                await asyncio.sleep(self.UPLOAD_RETRY_DELAY)
+
     async def _upload_attachment(
         self,
         connector: "ChatConnector",
