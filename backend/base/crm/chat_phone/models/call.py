@@ -152,7 +152,7 @@ class Call(AuditMixin, DotModel):
 
     @classmethod
     async def list_for_chat(
-        cls, env, chat_id: int, time_from=None, limit: int = 50
+        cls, env, chat_id: int, time_from: datetime | None = None, limit: int = 50
     ) -> list[dict]:
         """
         Звонки чата как виртуальные сообщения `call_external` (Архитектура 2).
@@ -161,7 +161,7 @@ class Call(AuditMixin, DotModel):
         partner_id). Внутренние звонки в чат не подмешиваются — они видны на
         экране «Звонки» (is_internal).
 
-        time_from (ISO) — нижняя граница по времени: выравнивает выборку с окном
+        time_from (datetime) — нижняя граница по времени: выравнивает выборку с окном
         уже загруженных сообщений. Виртуальный id = -call.id, чтобы не
         пересекаться с id реальных сообщений (фронт-дедуп) и не участвовать в
         пагинации. Форму держим совместимой с ChatMessage.serialize_for_chat.

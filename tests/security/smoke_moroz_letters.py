@@ -43,6 +43,10 @@ if __name__ == "__main__":
     assert stand.post(history_url, archive) == {"chat_id": child_chat, "imported": 0}
     assert not stand.search("moroz_letter_delivery", ["id"], family_id=staged["id"])
     archived = stand.call(f"/chats/{child_chat}/messages")["data"]
+    page = stand.call(f"/chats/{child_chat}/messages?limit=1")["data"]
+    assert len(page) == 1
+    older = stand.call(f"/chats/{child_chat}/messages?limit=1&before_id={page[0]['id']}")["data"]
+    assert len(older) == 1 and older[0]["id"] < page[0]["id"]
     assert sum(line["body"] == "Архив письма" for line in archived) == 1
     video, = [file for line in archived for file in line["attachments"]]
     archived_video_id = video["id"]
