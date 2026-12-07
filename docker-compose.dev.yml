@@ -184,6 +184,8 @@ services:
       - backend
     ports:
       - "7777:80"
+    volumes:
+      - filestore_docker:/app/filestore:ro
     security_opt:
       - no-new-privileges:true
 

@@ -2,8 +2,9 @@
 
 from base64 import b64encode
 from secrets import token_hex
+from urllib.request import Request, urlopen
 
-from smoke_moroz_chat_intake import Stand, expect_error, telegram
+from smoke_moroz_chat_intake import BASE, Stand, expect_error, telegram
 from smoke_moroz_migration import VIDEO, make_sale
 
 
@@ -47,6 +48,12 @@ if __name__ == "__main__":
     archived_video_id = video["id"]
     private, = stand.search("attachments", ["public", "mimetype"], id=video["id"])
     assert not private["public"] and private["mimetype"] == "video/mp4"
+    preview = f"{BASE}/attachments/{archived_video_id}/content/preview"
+    expect_error(401, lambda: urlopen(preview, timeout=5))
+    with stand.opener.open(Request(preview, headers={"Range": "bytes=0-63"}), timeout=5) as response:
+        assert response.status == 206 and response.headers["Content-Type"] == "video/mp4"
+        assert response.headers["Content-Range"] == f"bytes 0-63/{VIDEO.stat().st_size}"
+        assert response.read() == VIDEO.read_bytes()[:64]
     approval = f"{base}/{staged['id']}/approve"
     expect_error(409, lambda: stand.post(approval, {"approval_reference": "different"}))
     stand.post(child_webhook, telegram(2, int(child["external_key"]), child_stamp, "Письмо до подтверждения"))
