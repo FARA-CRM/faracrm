@@ -1,4 +1,4 @@
-"""Temporary, restricted Telegram long polling into the local FARA webhook."""
+"""Telegram long polling with a durable queue and private-chat delivery into FARA."""
 
 import argparse
 from contextlib import closing
@@ -7,6 +7,7 @@ from email.parser import BytesParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
+import re
 from pathlib import Path
 import sqlite3
 import threading
@@ -69,10 +70,17 @@ class TelegramRelay:
         self.relay_key = config["relay_key"]
         self.webhook = config["webhook"]
         self.admins = {str(value) for value in config["admins"]}
+        self.all_private_chats = config.get("all_private_chats") is True
         self.queue = queue
         self.health = "starting"
         with closing(sqlite3.connect(queue)) as db, db:
             db.execute("CREATE TABLE IF NOT EXISTS updates (id INTEGER PRIMARY KEY, payload TEXT NOT NULL, state TEXT NOT NULL)")
+
+    def allows(self, recipient):
+        return recipient in self.admins or (
+            self.all_private_chats and recipient is not None
+            and re.fullmatch(r"[1-9][0-9]{0,15}", recipient) is not None
+        )
 
     def poll(self):
         while True:
@@ -96,7 +104,7 @@ class TelegramRelay:
                 return
             with db:
                 for update in json.loads(data)["result"]:
-                    state = "pending" if private_message_chat(update) in self.admins else "held"
+                    state = "pending" if self.allows(private_message_chat(update)) else "held"
                     db.execute("INSERT OR IGNORE INTO updates VALUES (?, ?, ?)",
                                (update["update_id"], json.dumps(update), state))
             self.health = "polling"
@@ -108,10 +116,14 @@ class TelegramRelay:
         for update_id, payload, state in rows:
             recipient = private_message_chat(json.loads(payload))
             if state == "held":
-                if recipient in self.admins:
-                    paused_chats.add(recipient)
-                continue
-            if recipient not in self.admins:
+                if self.all_private_chats and self.allows(recipient):
+                    with db:
+                        db.execute("UPDATE updates SET state='pending' WHERE id=? AND state='held'", (update_id,))
+                else:
+                    if self.allows(recipient):
+                        paused_chats.add(recipient)
+                    continue
+            if not self.allows(recipient):
                 with db:
                     db.execute("UPDATE updates SET state='held' WHERE id=? AND state='pending'", (update_id,))
                 continue
@@ -138,7 +150,7 @@ class TelegramRelay:
                 db.execute("UPDATE updates SET state='forwarded' WHERE id=? AND state='pending'", (update_id,))
 
     def requeue(self, recipient):
-        if recipient not in self.admins:
+        if not self.allows(recipient):
             raise ValueError("This chat is outside the configured relay scope")
         with closing(sqlite3.connect(self.queue)) as db, db:
             rows = db.execute("SELECT id,payload FROM updates WHERE state='held' ORDER BY id")
@@ -169,8 +181,8 @@ class TelegramRelay:
                     raise ValueError("Invalid request size")
                 body = request.rfile.read(size)
                 content_type = request.headers.get("Content-Type", "")
-                if chat_id(body, content_type) not in self.admins:
-                    return 403, "application/json", b'{"ok":false,"description":"Chat is outside the local test scope"}'
+                if not self.allows(chat_id(body, content_type)):
+                    return 403, "application/json", b'{"ok":false,"description":"Chat is outside the configured relay scope"}'
                 headers["Content-Type"] = content_type
             elif method != "GET" or operation not in {"getMe", "getFile"}:
                 return 403, "application/json", b'{"ok":false,"description":"Unsupported operation"}'
