@@ -119,6 +119,9 @@ class MorozCatalogGallery(AuditMixin, DotModel):
         lambda: env.models.chat_message, required=True, unique=True, ondelete="cascade",
     )
     position: int = Integer(default=0, required=True)
+    order_message_id: "ChatMessage | None" = Many2one(
+        lambda: env.models.chat_message, ondelete="set null",
+    )
 
 
 class MorozModerator(AuditMixin, DotModel):

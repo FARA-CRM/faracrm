@@ -14,6 +14,7 @@ import {
   GetChatsArgs,
   GetChatsResponse,
   GetMessagesResponse,
+  GetMessagesArgs,
   WSMessage,
   WSNewMessage,
   WSReactionChanged,
@@ -75,7 +76,7 @@ function patchChatLists(
 function patchChatMessages(
   dispatch: AppDispatch,
   chatId: number,
-  recipe: (draft: GetMessagesResponse) => void,
+  recipe: (draft: GetMessagesResponse, args: GetMessagesArgs) => void,
 ) {
   dispatch((d, getState) => {
     for (const args of chatApi.util.selectCachedArgsForQuery(
@@ -83,7 +84,7 @@ function patchChatMessages(
       'getChatMessages',
     )) {
       if (args.chatId === chatId) {
-        d(chatApi.util.updateQueryData('getChatMessages', args, recipe));
+        d(chatApi.util.updateQueryData('getChatMessages', args, draft => recipe(draft, args)));
       }
     }
   });
@@ -236,7 +237,8 @@ export function ChatWebSocketProvider({
             ]),
           );
         } else {
-          patchChatMessages(dispatch, wsMsg.chat_id, draft => {
+          patchChatMessages(dispatch, wsMsg.chat_id, (draft, args) => {
+            if (args.connectorId != null && args.connectorId !== wsMsg.message.connector_id) return;
             if (!draft.data.find(m => m.id === wsMsg.message.id)) {
               draft.data.unshift(wsMsg.message);
             }

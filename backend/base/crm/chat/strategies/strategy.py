@@ -339,6 +339,7 @@ class ChatStrategyBase(ABC):
                     res_model="chat_message",
                     res_id=message.id,
                     is_voice=item.get("is_voice", False),
+                    is_video_note=item.get("is_video_note", False),
                 )
             )
 
@@ -373,6 +374,7 @@ class ChatStrategyBase(ABC):
                 "size",
                 "checksum",
                 "is_voice",
+                "is_video_note",
                 "show_preview",
             ],
         )
@@ -702,20 +704,24 @@ class ChatStrategyBase(ABC):
             # Отправляем вложения ОТДЕЛЬНЫМИ сообщениями — только если
             # стратегия не умеет иначе. У email умеет: там они уедут внутри
             # письма ниже, одним отправлением.
+            attachments_sent = True
             if attachments and not inline:
                 for att in attachments:
                     try:
-                        file_msg_id = await self.chat_send_message_binary(
+                        file_msg_id, _ = await self.chat_send_message_binary(
                             connector_id,
                             outbox,
                             external_chat_id,
                             att,
                         )
 
+                        if not file_msg_id:
+                            attachments_sent = False
                         if file_msg_id and not external_msg_id:
                             external_msg_id = file_msg_id
 
                     except Exception as e:
+                        attachments_sent = False
                         # att — объект Attachment (см. messages.py, там
                         # собираются payload'ы модели), а не dict. Раньше
                         # здесь стояло att.get("id") — обработчик ошибок сам
@@ -811,7 +817,7 @@ class ChatStrategyBase(ABC):
                 message_id,
                 external_msg_id,
             )
-            return True
+            return bool(external_msg_id) and attachments_sent
 
         except Exception as e:
             logger.error(

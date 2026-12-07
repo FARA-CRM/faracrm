@@ -72,7 +72,10 @@ class Provider(BaseHTTPRequestHandler):
                 return
             return self.answer({"ok": True, "result": {"message_id": counter}})
         if self.path.startswith("/answers?callback_id="):
-            message = json.loads(request)["message"]
+            payload = json.loads(request)
+            if payload.get("notification"):
+                return self.answer({"success": True})
+            message = payload["message"]
             if [x["type"] for x in message["attachments"]] != ["video", "inline_keyboard"]:
                 self.send_error(400)
                 return

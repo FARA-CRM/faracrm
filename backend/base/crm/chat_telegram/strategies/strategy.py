@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, Tuple
 import httpx
 
 from ...attachments.models.attachments import Attachment
+from backend.base.crm.chat.recordings import encode_recording
 from backend.base.crm.chat.strategies.strategy import ChatStrategyBase
 from .adapter import TelegramMessageAdapter
 
@@ -220,12 +221,7 @@ class TelegramStrategy(ChatStrategyBase):
         reply_markup: dict | None = None,
     ) -> Tuple[str, str]:
         """
-        Отправить изображение, видео или документ в Telegram.
-
-        Telegram API: sendPhoto / sendVideo / sendDocument
-        https://core.telegram.org/bots/api#sendphoto
-        https://core.telegram.org/bots/api#sendvideo
-        https://core.telegram.org/bots/api#senddocument
+        Отправить вложение, голосовое или видеосообщение в Telegram.
         """
         if not chat_id:
             raise ValueError("Cannot send Telegram file without chat_id")
@@ -233,7 +229,11 @@ class TelegramStrategy(ChatStrategyBase):
         # Определяем метод в зависимости от типа файла
         mimetype = attachment.mimetype or ""
 
-        if mimetype.startswith("image/"):
+        if attachment.is_video_note:
+            method, file_field = "sendVideoNote", "video_note"
+        elif attachment.is_voice:
+            method, file_field = "sendVoice", "voice"
+        elif mimetype.startswith("image/"):
             method = "sendPhoto"
             file_field = "photo"
         elif mimetype.startswith("video/"):
@@ -250,8 +250,17 @@ class TelegramStrategy(ChatStrategyBase):
         file_content = attachment.content
         file_name = attachment.name
 
-        if file_content is None:
+        if not isinstance(file_content, bytes):
+            file_content = await attachment.read_content()
+        if not file_content:
             raise ValueError("Attachment has no content")
+
+        if method == "sendVideoNote":
+            file_content = await encode_recording(file_content, video=True)
+            file_name, mimetype = "video-note.mp4", "video/mp4"
+        elif method == "sendVoice" and mimetype != "audio/ogg":
+            file_content = await encode_recording(file_content, video=False)
+            file_name, mimetype = "voice.ogg", "audio/ogg"
 
         # Формируем multipart data
         files = {

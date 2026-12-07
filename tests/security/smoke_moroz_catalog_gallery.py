@@ -67,7 +67,14 @@ def verify(stand, scope, kind, event):
     assert stand.post(webhook, next_page)["ok"] and position() == 1
     assert stand.post(webhook, callback(0))["ok"] and position() == 0
     assert len(stand.call(f"/chats/{chat_id}/messages")["data"]) == len(messages)
-    print(f"{kind}: one gallery message, both page turns confirmed, no duplicate, wrong user rejected.")
+    order = callback("order")
+    assert stand.post(webhook, order)["ok"] and stand.post(webhook, order)["ok"]
+    history = stand.call(f"/chats/{chat_id}/messages")["data"]
+    intent, = [item for item in history if item["body"].startswith("Хочу заказать видеопоздравление.")]
+    assert intent["author"]["type"] == "partner" and f"({scope}-0)" in intent["body"]
+    assert not stand.search("leads", ["id"], connector_id=connector)
+    assert not stand.search("moroz_order", ["id"], channel_id=channel)
+    print(f"{kind}: both page turns and one customer-authored intent, no automatic lead or order.")
 
 
 if __name__ == "__main__":

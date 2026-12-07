@@ -10,6 +10,8 @@ from .telegram_menu import select_preview
 
 logger = logging.getLogger(__name__)
 PREFIX = "moroz-gallery:"
+ORDER_BUTTON = PREFIX + "order"
+ORDER_TEXT = "Хочу заказать видеопоздравление."
 
 
 async def catalog_pages(models, key):
@@ -31,7 +33,7 @@ async def render_page(models, pages, position):
         return None
     data, extension, mime = preview
     text = (f"{position + 1} из {len(pages)} · {story.name}\n\n"
-            f"{story.description[:820]}\n\nЧтобы заказать, напишите в этот чат.")
+            f"{story.description[:820]}\n\nНажмите «Хочу заказать», если вам подходит этот сюжет.")
     return text[:1024], models.attachment(
         name=f"example-{story.code}.{extension}", mimetype=mime, content=data,
     )
@@ -47,7 +49,10 @@ def buttons(position, total, platform):
             row.append({"text": title, "callback_data": payload})
         else:
             row.append({"type": "callback", "text": title, "payload": payload})
-    return [row] if row else []
+    order = {"text": "Хочу заказать", "callback_data": ORDER_BUTTON} if platform == "telegram" else {
+        "type": "callback", "text": "Хочу заказать", "payload": ORDER_BUTTON,
+    }
+    return ([row] if row else []) + [[order]]
 
 
 async def send_catalog_gallery(ctx, channel):
@@ -113,14 +118,77 @@ def callback_details(platform, payload):
     return None, None, None, None, None, False
 
 
+async def move_page(env, connector, channel, gallery, position, callback_id, message_key, chat_key):
+    if gallery.position == position:
+        return
+    models = env.models
+    pages, _ = await catalog_pages(models, channel.catalog_key)
+    if position >= len(pages):
+        return
+    page = await render_page(models, pages, position)
+    if not page:
+        return
+    caption, attachment = page
+    strategy = connector.strategy.sudo()
+    keyboard = buttons(position, len(pages), connector.type)
+    try:
+        if connector.type == "telegram":
+            await strategy.edit_catalog_preview(connector, str(chat_key), str(message_key), attachment, caption, keyboard)
+        else:
+            await strategy.catalog_preview(connector, str(chat_key), attachment, caption, keyboard, callback_id=str(callback_id))
+    except Exception as error:
+        logger.warning("Cannot update catalog gallery %s (%s)", gallery.id, type(error).__name__)
+        raise ValueError("Gallery update could not be confirmed") from None
+    await gallery.sudo().update(models.moroz_catalog_gallery(position=position), fields=["position"])
+
+
+async def record_order_intent(env, connector, channel, gallery, chat_id, partner_id):
+    models = env.models
+    pages, _ = await catalog_pages(models, channel.catalog_key)
+    text = ORDER_TEXT
+    if gallery.position < len(pages):
+        story, _ = pages[gallery.position]
+        text += f"\nСюжет: {story.name} ({story.code})"
+    message = await models.chat_message.sudo().post_message(
+        chat_id=chat_id, author_partner_id=partner_id, body=text, connector_id=connector.id,
+    )
+    await gallery.sudo().update(models.moroz_catalog_gallery(order_message_id=message.id), fields=["order_message_id"])
+    return message
+
+
+async def announce_order_intent(env, connector, record, message):
+    from .manual import notify_moderators
+
+    models = env.models
+    chat_id, partner_id = record["chat_id"], record["partner_id"]
+    partner = await models.partner.sudo().get(partner_id, fields=["id", "name"])
+    try:
+        await env.apps.chat.chat_manager.send_to_chat(
+            chat_id=chat_id,
+            message={"type": "new_message", "chat_id": chat_id, "external": True,
+                     "message": message.serialize_for_ws(
+                         author={"type": "partner", "id": partner_id, "name": partner.name},
+                         attachments=[], author_partner_id=partner_id, partner_id=partner_id,
+                     )},
+        )
+    except Exception as error:
+        logger.warning("Could not announce catalog request %s (%s)", message.id, type(error).__name__)
+    user = await models.user.sudo().get(SYSTEM_USER_ID, fields=["id", "name"])
+    await models.chat_message.sudo().send(
+        chat_id=chat_id, author=user, body="Заявка на заказ записана. Оператор ответит в этом чате.",
+        files=[], connector_id=connector.id,
+    )
+    await notify_moderators(env, connector, chat_id, message.id, partner.name, message.body)
+
+
 async def handle_callback(env, connector, payload):
     value, callback_id, message_key, chat_key, actor, private = callback_details(connector.type, payload)
     if not isinstance(value, str) or not value.startswith(PREFIX):
         return False
+    wants_order = value == ORDER_BUTTON
     match = re.fullmatch(r"moroz-gallery:([0-9]{1,2})", value)
-    if not match or not all((private, callback_id, message_key, chat_key, actor)):
+    if not (wants_order or match) or not all((private, callback_id, message_key, chat_key, actor)):
         return True
-    position = int(match[1])
     models = env.models
     channel = await models.moroz_channel.sudo().search_one(
         filter=[("connector_id", "=", connector.id), ("active", "=", True), ("manual_intake", "=", True)],
@@ -130,7 +198,7 @@ async def handle_callback(env, connector, payload):
         return True
     async with env.apps.db.get_transaction() as db:
         records = await db.execute("""
-            SELECT DISTINCT g.id
+            SELECT DISTINCT g.id, m.chat_id, p.partner_id
             FROM moroz_catalog_gallery g
             JOIN chat_message m ON m.id=g.message_id AND NOT m.is_deleted
             JOIN chat_external_message e ON e.message_id=m.id
@@ -142,27 +210,21 @@ async def handle_callback(env, connector, payload):
         """, (str(actor), connector.id, str(chat_key), str(message_key)))
         if len(records) != 1:
             return True
-        gallery_id = records[0]["id"]
+        record = records[0]
+        gallery_id = record["id"]
         await db.execute("SELECT id FROM moroz_catalog_gallery WHERE id=%s FOR UPDATE", (gallery_id,))
-        gallery = await models.moroz_catalog_gallery.sudo().get(gallery_id, fields=["position"])
-        if gallery.position == position:
+        gallery = await models.moroz_catalog_gallery.sudo().get(gallery_id, fields=["position", "order_message_id"])
+        if not wants_order:
+            await move_page(env, connector, channel, gallery, int(match[1]), callback_id, message_key, chat_key)
             return True
-        pages, _ = await catalog_pages(models, channel.catalog_key)
-        if position >= len(pages):
-            return True
-        page = await render_page(models, pages, position)
-        if not page:
-            return True
-        caption, attachment = page
-        strategy = connector.strategy.sudo()
-        keyboard = buttons(position, len(pages), connector.type)
+        intent = None
+        if not gallery.order_message_id:
+            intent = await record_order_intent(env, connector, channel, gallery, record["chat_id"], record["partner_id"])
+    if connector.type == "max_bot":
         try:
-            if connector.type == "telegram":
-                await strategy.edit_catalog_preview(connector, str(chat_key), str(message_key), attachment, caption, keyboard)
-            else:
-                await strategy.catalog_preview(connector, str(chat_key), attachment, caption, keyboard, callback_id=str(callback_id))
+            await connector.strategy.sudo().acknowledge_catalog_order(connector, str(callback_id))
         except Exception as error:
-            logger.warning("Cannot update catalog gallery %s (%s)", gallery_id, type(error).__name__)
-            raise ValueError("Gallery update could not be confirmed") from None
-        await gallery.sudo().update(models.moroz_catalog_gallery(position=position), fields=["position"])
+            logger.warning("Could not acknowledge MAX catalog request (%s)", type(error).__name__)
+    if intent:
+        await announce_order_intent(env, connector, record, intent)
     return True

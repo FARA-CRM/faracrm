@@ -4,10 +4,12 @@ import io
 import logging
 import pathlib
 from email import policy
-from typing import TYPE_CHECKING
+from tempfile import TemporaryDirectory
+from typing import TYPE_CHECKING, Literal
 from fastapi import APIRouter, Depends, Header, Request, Response, Query
-from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field
+from starlette.background import BackgroundTask
 from starlette.status import (
     HTTP_400_BAD_REQUEST,
     HTTP_404_NOT_FOUND,
@@ -22,6 +24,7 @@ from backend.base.crm.attachments.models.attachments import mimetype_essence
 from backend.base.crm.attachments.models.attachments_upload import PART_SIZE
 from backend.base.crm.attachments.strategies import get_strategy
 from backend.base.crm.auth_token.app import AuthTokenApp
+from backend.base.crm.chat.recordings import RECORDING_MAX_BYTES, encode_recording
 from backend.base.system.core.utils import libreoffice
 from backend.base.system.schemas.base_schema import Id
 
@@ -332,6 +335,7 @@ async def attachment_preview(
     attachment_id: Id,
     w: int | None = Query(None, ge=1, le=2000, description="Width"),
     h: int | None = Query(None, ge=1, le=2000, description="Height"),
+    audio: Literal["mp3"] | None = None,
 ):
     """Получить превью файла (для изображений) - inline отображение
 
@@ -353,6 +357,8 @@ async def attachment_preview(
             "storage_file_url",
             "storage_file_id",
             "mimetype",
+            "is_voice",
+            "size",
             "storage_id",
             "content",
         ],
@@ -362,6 +368,29 @@ async def attachment_preview(
         return JSONResponse(
             content={"error": "#NOT_FOUND"}, status_code=HTTP_404_NOT_FOUND
         )
+
+    mp3 = (audio == "mp3" and attach.is_voice and attach.size and attach.size <= RECORDING_MAX_BYTES
+           and mimetype_essence(attach.mimetype) in {"audio/webm", "audio/ogg"})
+    if mp3:
+        tag = f'"{attach.checksum or attach.id}-voice-mp3"'
+        headers = {"Cache-Control": "private, max-age=86400, immutable", "ETag": tag}
+        if req.headers.get("if-none-match") == tag:
+            return Response(status_code=304, headers=headers)
+        try:
+            content = await attach.read_content()
+            if content:
+                encoded = await encode_recording(content, video=False, mp3=True)
+                temporary = TemporaryDirectory(prefix="fara-audio-preview-")
+                path = pathlib.Path(temporary.name) / "voice.mp3"
+                try:
+                    path.write_bytes(encoded)
+                except OSError:
+                    temporary.cleanup()
+                    raise
+                return FileResponse(path, media_type="audio/mpeg", headers=headers,
+                                    background=BackgroundTask(temporary.cleanup))
+        except (OSError, ValueError, TimeoutError) as error:
+            logger.warning("Cannot prepare audio preview %s (%s)", attach.id, type(error).__name__)
 
     # ETag на основе checksum + размеров (уникальный ключ варианта)
     etag = f'"{attach.checksum or attach.id}-{w or 0}-{h or 0}"'
@@ -474,9 +503,10 @@ async def attachment_preview_cookie(
     attachment_id: Id,
     w: int | None = Query(None, ge=1, le=2000, description="Width"),
     h: int | None = Query(None, ge=1, le=2000, description="Height"),
+    audio: Literal["mp3"] | None = None,
 ):
     """Превью файла (авторизация через cookie)"""
-    return await attachment_preview(req, attachment_id, w, h)
+    return await attachment_preview(req, attachment_id, w, h, audio)
 
 
 @router_content.get("/attachments/{attachment_id}/content/pdf")

@@ -135,6 +135,7 @@ class TelegramMessageAdapter(ChatMessageAdapter):
                     "mime_type": media.get("mime_type"),
                     "file_size": media.get("file_size", 0),
                     "is_voice": field == "voice",
+                    "is_video_note": field == "video_note",
                 }
             )
         return files

@@ -17,7 +17,7 @@ from urllib.parse import parse_qs, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 API = "https://api.telegram.org"
-SENDS = {"sendMessage", "sendPhoto", "sendVideo", "sendVideoNote", "sendDocument", "editMessageMedia"}
+SENDS = {"sendMessage", "sendPhoto", "sendVideo", "sendVideoNote", "sendVoice", "sendDocument", "editMessageMedia"}
 LIMIT = 64 * 1024 * 1024
 
 

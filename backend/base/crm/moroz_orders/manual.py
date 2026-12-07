@@ -9,9 +9,9 @@ from .media import load_private_file
 logger = logging.getLogger(__name__)
 
 
-async def notify_moderators(ctx):
-    models = ctx.env.models
-    async with ctx.env.apps.db.get_transaction() as db:
+async def notify_moderators(env, connector, chat_id, message_id, sender, text, incoming_files=()):
+    models = env.models
+    async with env.apps.db.get_transaction() as db:
         recipients = await db.execute("""
             SELECT DISTINCT m.id, a.connector_id, a.external_id, m.new_chats_only
             FROM moroz_moderator m
@@ -22,28 +22,28 @@ async def notify_moderators(ctx):
             JOIN chat_member cm ON cm.chat_id=ec.chat_id AND cm.partner_id=p.partner_id AND cm.is_active
             WHERE m.active AND a.external_id ~ '^[1-9][0-9]{0,15}$' AND ec.chat_id<>%s
             ORDER BY m.id
-        """, (ctx.chat_id,))
+        """, (chat_id,))
         if not recipients:
             return
         previous = await db.execute("""
             SELECT 1 FROM chat_message
             WHERE chat_id=%s AND author_partner_id IS NOT NULL AND id<%s LIMIT 1
-        """, (ctx.chat_id, ctx.message.id))
+        """, (chat_id, message_id))
 
-    platform = "Telegram" if ctx.connector.type == "telegram" else "MAX"
-    sender = (ctx.adapter.author_name or "Клиент")[:160]
-    header = f"{'Сообщение' if previous else 'Новый чат'} · {platform}\n{sender}\nЧат FARA №{ctx.chat_id}"
-    text = (ctx.adapter.text or "").strip()[:2500]
-    attachments = ctx.attachments_payload[:3]
+    platform = "Telegram" if connector.type == "telegram" else "MAX"
+    sender = (sender or "Клиент")[:160]
+    header = f"{'Сообщение' if previous else 'Новый чат'} · {platform}\n{sender}\nЧат FARA №{chat_id}"
+    text = (text or "").strip()[:2500]
+    attachments = incoming_files[:3]
     files = []
     for item in attachments:
-        data = await load_private_file(models, item["id"], "chat_message", ctx.message.id)
+        data = await load_private_file(models, item["id"], "chat_message", message_id)
         if data:
             files.append(models.attachment(
                 name=item.get("name") or "attachment", mimetype=item.get("mimetype") or "application/octet-stream",
-                content=data,
+                content=data, is_voice=item.get("is_voice", False), is_video_note=item.get("is_video_note", False),
             ))
-    skipped = len(ctx.attachments_payload) - len(files)
+    skipped = len(incoming_files) - len(files)
     note = f"\nВложений для просмотра в FARA: {skipped}." if skipped else ""
     body = f"{header}\n\n{text}{note}".strip()
     delivery = models.moroz_moderator_delivery.sudo()
@@ -55,13 +55,13 @@ async def notify_moderators(ctx):
         )
         if not connector:
             continue
-        key = f"{ctx.message.id}:{recipient['id']}"
-        async with ctx.env.apps.db.get_transaction() as db:
+        key = f"{message_id}:{recipient['id']}"
+        async with env.apps.db.get_transaction() as db:
             await db.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (f"moroz-moderator:{key}",))
             if await delivery.search_one(filter=[("delivery_key", "=", key)], fields=["id"]):
                 continue
             delivery_id = await delivery.create(payload=models.moroz_moderator_delivery(
-                delivery_key=key, moderator_id=recipient["id"], message_id=ctx.message.id,
+                delivery_key=key, moderator_id=recipient["id"], message_id=message_id,
             ))
         state = "sent"
         try:
@@ -92,4 +92,5 @@ async def manual_incoming(ctx, channel):
     text = (ctx.adapter.text or "").strip().split()
     if text and text[0].lower().split("@", 1)[0] in ("/start", "/video", "/examples"):
         await send_catalog_gallery(ctx, channel)
-    await notify_moderators(ctx)
+    await notify_moderators(ctx.env, ctx.connector, ctx.chat_id, ctx.message.id,
+                            ctx.adapter.author_name, ctx.adapter.text, ctx.attachments_payload)
