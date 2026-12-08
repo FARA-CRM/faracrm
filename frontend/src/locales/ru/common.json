@@ -1,4 +1,8 @@
 {
+  "newRecord": "Новая запись",
+  "record": "Карточка",
+  "recordRelatedPanels": "Связанные разделы",
+  "hideRecordPanel": "Скрыть {{panel}}",
   "userMenu": "Меню пользователя",
   "newDesign": "Новый дизайн",
   "discardUnsavedForms": "Есть несохранённые изменения. Продолжить без сохранения?",

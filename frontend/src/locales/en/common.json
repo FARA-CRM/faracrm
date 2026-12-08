@@ -1,4 +1,8 @@
 {
+  "newRecord": "New record",
+  "record": "Record",
+  "recordRelatedPanels": "Related sections",
+  "hideRecordPanel": "Hide {{panel}}",
   "userMenu": "User menu",
   "newDesign": "New design",
   "discardUnsavedForms": "There are unsaved changes. Continue without saving?",

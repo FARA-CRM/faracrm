@@ -31,6 +31,8 @@ export const Toolbar = ({
   onCreated,
   actions,
   activePanel,
+  openedPanels,
+  recordTitle,
   onTogglePanel,
 }: {
   model: string;
@@ -45,6 +47,8 @@ export const Toolbar = ({
   onCreated?: (record: FaraRecord) => void;
   actions?: ReactNode;
   activePanel?: PanelType;
+  openedPanels?: PanelType[];
+  recordTitle?: string;
   onTogglePanel?: (panel: PanelType) => void;
 }) => {
   const { t } = useTranslation('common');
@@ -98,7 +102,7 @@ export const Toolbar = ({
 
   // Раскладка блоков nav / base / custom / views — Toolbar.module.css
   return (
-    <div className={classes.toolbar}>
+    <div className={classes.toolbar} data-record-card={recordTitle ? true : undefined}>
       <div className={classes.bar}>
         <div className={classes.nav}>
           {/* Навигация по записям: «К списку» и пейджер по выборке, из
@@ -110,6 +114,8 @@ export const Toolbar = ({
               <RecordPager />
             </>
           )}
+
+          {recordTitle && <Text component="h1" size="lg" fw={700} className={classes.recordTitle}>{recordTitle}</Text>}
 
           {form.isDirty() ? (
             !!isCreateForm ? (
@@ -154,7 +160,8 @@ export const Toolbar = ({
             <FormPanelsBadges
               resModel={model}
               resId={Number(id)}
-              activePanel={activePanel!}
+              activePanel={activePanel ?? null}
+              openedPanels={openedPanels}
               onToggle={onTogglePanel!}
             />
           )}
@@ -175,6 +182,7 @@ export const Toolbar = ({
           <div className={classes.views}>
             <ViewSwitcher
               value="form"
+              compactOnNarrow={!!recordTitle}
               onChange={handleViewChange}
               availableViews={availableViews}
             />

@@ -28,6 +28,9 @@ import {
   getComponentsFromChildren,
   getFieldLabels,
 } from './utils';
+import { useTranslation } from 'react-i18next';
+import { RecordRelatedPanels } from './Panels/RecordRelatedPanels';
+import recordClasses from './RecordForm.module.css';
 import { Toolbar } from './Toolbar';
 import { useOnchange } from './hooks/useOnchange';
 import { getExtensionFields, ExtensionsContext } from '@/shared/extensions';
@@ -49,6 +52,7 @@ export const Form = <RecordType extends FaraRecord>({
   labelPosition = 'left',
   labelWidth = 160,
   actions,
+  recordCards = false,
 }: {
   model: string;
   isCreateForm?: boolean;
@@ -63,7 +67,9 @@ export const Form = <RecordType extends FaraRecord>({
   labelPosition?: LabelPosition;
   labelWidth?: number | string;
   actions?: React.ReactNode;
+  recordCards?: boolean;
 }) => {
+  const { t } = useTranslation('common');
   const { pathname } = useLocation();
   const [fieldsServer, setFieldsServer] = useState<
     Record<string, GetFormField>
@@ -188,6 +194,23 @@ export const Form = <RecordType extends FaraRecord>({
   // Panel state (активности / сообщения / вложения)
   const [activePanel, setActivePanel] = useState<PanelType>(null);
   const showPanels = !isCreateForm && id && !modalClose && !parentForm;
+  type Panel = NonNullable<PanelType>;
+  const [related, setRelated] = useState<{ id?: string; opened: Panel[]; visited: Panel[] }>({ opened: [], visited: [] });
+  const relatedForRecord = related.id === id ? related : { opened: [], visited: [] };
+  const toggleRelated = (panel: PanelType) => {
+    if (!panel) return;
+    setRelated(previous => {
+      const current = previous.id === id ? previous : { opened: [], visited: [] };
+      return {
+        id,
+        opened: current.opened.includes(panel)
+          ? current.opened.filter(item => item !== panel)
+          : [...current.opened, panel],
+        visited: current.visited.includes(panel) ? current.visited : [...current.visited, panel],
+      };
+    });
+  };
+
 
   const handleTogglePanel = useCallback((panel: PanelType) => {
     setActivePanel(prev => (prev === panel ? null : panel));
@@ -244,6 +267,7 @@ export const Form = <RecordType extends FaraRecord>({
   const formFieldsContextValue = useMemo(
     () => ({
       model,
+      recordCards,
       fields: fieldsServer,
       labels,
       setFields: setFieldsServer,
@@ -253,6 +277,7 @@ export const Form = <RecordType extends FaraRecord>({
     }),
     [
       model,
+      recordCards,
       fieldsServer,
       labels,
       setFieldsServer,
@@ -265,78 +290,96 @@ export const Form = <RecordType extends FaraRecord>({
   // Mobile detection для панели: Drawer вместо inline
   const isMobile = useMediaQuery('(max-width: 575px)');
 
+  const toolbar = (
+    <Toolbar
+      model={model}
+      id={id}
+      isCreateForm={isCreateForm}
+      // fieldsClient={fieldsClient}
+      relatedFieldO2M={relatedFieldO2M}
+      parentFieldName={parentFieldName}
+      parentForm={parentForm}
+      parentId={parentId}
+      modalClose={modalClose}
+      onCreated={onCreated}
+      actions={actions}
+      activePanel={activePanel}
+      openedPanels={recordCards ? relatedForRecord.opened : undefined}
+      recordTitle={recordCards ? String(data?.data?.name || t(isCreateForm ? 'newRecord' : 'record')) : undefined}
+      onTogglePanel={showPanels ? (recordCards ? toggleRelated : handleTogglePanel) : undefined}
+    />
+  );
+  const formFields = !!Object.keys(fieldsServer).length && !!childrenNew.length && (
+    <form>
+      <FormWrap layoutFields={layoutFields}>
+        {childrenNew}
+      </FormWrap>
+    </form>
+  );
+
   return (
     <FormFieldsContext.Provider value={formFieldsContextValue}>
       <FormSettingsProvider
-        labelPosition={labelPosition}
+        labelPosition={recordCards ? 'top' : labelPosition}
         labelWidth={labelWidth}>
         <FormProvider form={form}>
           <ExtensionsContext.Provider value={model}>
             {provided.providers}
-            <Box
-              style={{ display: 'flex', height: '100%', overflow: 'hidden' }}>
-              {/* Main form area */}
-              <Box style={{ flex: 1, minWidth: 0, overflow: 'auto' }}>
-                <Toolbar
-                  model={model}
-                  id={id}
-                  isCreateForm={isCreateForm}
-                  // fieldsClient={fieldsClient}
-                  relatedFieldO2M={relatedFieldO2M}
-                  parentFieldName={parentFieldName}
-                  parentForm={parentForm}
-                  parentId={parentId}
-                  modalClose={modalClose}
-                  onCreated={onCreated}
-                  actions={actions}
-                  activePanel={activePanel}
-                  onTogglePanel={showPanels ? handleTogglePanel : undefined}
-                />
-                {!!Object.keys(fieldsServer).length && !!childrenNew.length && (
-                  <form>
-                    <FormWrap layoutFields={layoutFields}>
-                      {childrenNew}
-                    </FormWrap>
-                  </form>
-                )}
-              </Box>
+            {recordCards ? (
+              <div className={recordClasses.record}>
+                {toolbar}
+                <div className={recordClasses.body}>
+                  <div className={recordClasses.fields}>{formFields}</div>
+                  {showPanels && <RecordRelatedPanels model={model} id={Number(id)}
+                    opened={relatedForRecord.opened} visited={relatedForRecord.visited} onClose={toggleRelated} />}
+                </div>
+              </div>
+            ) : (
+              <Box
+                style={{ display: 'flex', height: '100%', overflow: 'hidden' }}>
+                {/* Main form area */}
+                <Box style={{ flex: 1, minWidth: 0, overflow: 'auto' }}>
+                  {toolbar}
+                  {formFields}
+                </Box>
 
-              {/* Side panel — mobile: bottom Drawer, desktop: inline resizable */}
-              {showPanels &&
-                activePanel &&
-                (isMobile ? (
-                  <Drawer
-                    opened={!!activePanel}
-                    onClose={handleClosePanel}
-                    position="bottom"
-                    size="85%"
-                    withOverlay
-                    overlayProps={{ backgroundOpacity: 0.35 }}
-                    styles={{
-                      content: { borderRadius: '16px 16px 0 0' },
-                      body: {
-                        padding: 0,
-                        height: '100%',
-                        display: 'flex',
-                        flexDirection: 'column',
-                      },
-                    }}>
+                {/* Side panel — mobile: bottom Drawer, desktop: inline resizable */}
+                {showPanels &&
+                  activePanel &&
+                  (isMobile ? (
+                    <Drawer
+                      opened={!!activePanel}
+                      onClose={handleClosePanel}
+                      position="bottom"
+                      size="85%"
+                      withOverlay
+                      overlayProps={{ backgroundOpacity: 0.35 }}
+                      styles={{
+                        content: { borderRadius: '16px 16px 0 0' },
+                        body: {
+                          padding: 0,
+                          height: '100%',
+                          display: 'flex',
+                          flexDirection: 'column',
+                        },
+                      }}>
+                      <FormPanelSide
+                        resModel={model}
+                        resId={Number(id)}
+                        activePanel={activePanel}
+                        onClose={handleClosePanel}
+                      />
+                    </Drawer>
+                  ) : (
                     <FormPanelSide
                       resModel={model}
                       resId={Number(id)}
                       activePanel={activePanel}
                       onClose={handleClosePanel}
                     />
-                  </Drawer>
-                ) : (
-                  <FormPanelSide
-                    resModel={model}
-                    resId={Number(id)}
-                    activePanel={activePanel}
-                    onClose={handleClosePanel}
-                  />
-                ))}
-            </Box>
+                  ))}
+              </Box>
+            )}
           </ExtensionsContext.Provider>
         </FormProvider>
       </FormSettingsProvider>

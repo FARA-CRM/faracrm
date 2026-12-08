@@ -1,7 +1,9 @@
+import { useFormFields } from '../FormContext';
 import { ReactNode } from 'react';
 import { Paper, Title, Stack, Divider, Box, Collapse } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import { IconChevronDown, IconChevronRight } from '@tabler/icons-react';
+import { FormSectionCard } from './FormSectionCard';
 import classes from './FormLayout.module.css';
 
 interface FormSectionProps {
@@ -32,6 +34,7 @@ export function FormSection({
   withBorder = true,
   withPadding = true,
 }: FormSectionProps) {
+  const { recordCards } = useFormFields();
   const [opened, { toggle }] = useDisclosure(defaultOpened);
 
   const content = (
@@ -39,6 +42,10 @@ export function FormSection({
       {children}
     </Stack>
   );
+
+  if (recordCards && title) {
+    return <FormSectionCard title={title} icon={icon} defaultOpened={defaultOpened}>{content}</FormSectionCard>;
+  }
 
   if (!title && !withBorder) {
     return <Box className={classes.section}>{content}</Box>;

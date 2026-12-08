@@ -8,6 +8,7 @@ export const [FormProvider, useFormContext] = createFormContext<FaraRecord>();
 // Объединённый контекст для полей и модели
 export interface FormFieldsContextType {
   model: string;
+  recordCards?: boolean;
   fields: Record<string, GetFormField>;
   /** Подписи полей из разметки формы: имя → подпись */
   labels?: Record<string, string>;

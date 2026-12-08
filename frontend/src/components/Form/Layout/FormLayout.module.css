@@ -202,3 +202,36 @@
     width: 100%;
   }
 }
+
+.recordSection {
+  margin-bottom: var(--mantine-spacing-xs);
+  min-width: 0;
+}
+
+.recordSummary {
+  display: flex;
+  align-items: center;
+  gap: var(--mantine-spacing-xs);
+  padding: 8px var(--mantine-spacing-sm);
+  min-height: 44px;
+  cursor: pointer;
+  list-style: none;
+  border-radius: inherit;
+}
+
+.recordSummary::-webkit-details-marker {
+  display: none;
+}
+
+.recordSection[open] > .recordSummary {
+  border-bottom: 1px solid var(--mantine-color-default-border);
+}
+
+.recordChevron {
+  margin-inline-start: auto;
+  transform: rotate(-90deg);
+}
+
+.recordSection[open] > .recordSummary > .recordChevron {
+  transform: none;
+}

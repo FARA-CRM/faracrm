@@ -1,3 +1,4 @@
+import { useNewDesign } from '@/components/ModernTheme/ThemeContext';
 import { Form } from '@/components/Form/Form';
 import { Field } from '@/components/List/Field';
 import { ViewFormProps } from '@/route/type';
@@ -29,10 +30,11 @@ import { CreateSaleButton } from './CreateSaleButton';
  * остальное — во вкладках (FormTabs).
  */
 export function ViewFormLeads(props: ViewFormProps) {
+  const recordCards = useNewDesign() && !props.modalClose && !props.parentForm;
   return (
     <Form<LeadRecord>
       model="leads"
-      {...props}
+      {...props} recordCards={recordCards}
       actions={
         <>
           <CreateSaleButton />

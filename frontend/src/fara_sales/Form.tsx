@@ -1,3 +1,4 @@
+import { useNewDesign } from '@/components/ModernTheme/ThemeContext';
 import { Form } from '@/components/Form/Form';
 import { Field } from '@/components/List/Field';
 import { ViewFormProps } from '@/route/type';
@@ -33,11 +34,12 @@ import { useTranslation } from 'react-i18next';
  * Форма заказа на продажу
  */
 export function ViewFormSales(props: ViewFormProps) {
+  const recordCards = useNewDesign() && !props.modalClose && !props.parentForm;
   const { t } = useTranslation('sales');
 
   // Кнопка «Печать» — у тулбара формы, отдельно подключать не нужно
   return (
-    <Form<SaleRecord> model="sales" {...props} actions={<CopyRecordButton />}>
+    <Form<SaleRecord> model="sales" {...props} recordCards={recordCards} actions={<CopyRecordButton />}>
       {/* Основная информация */}
       <FormSection
         title="Основная информация"
@@ -85,8 +87,8 @@ export function ViewFormSales(props: ViewFormProps) {
           icon={<IconList size={16} />}>
           {/* Таблица позиций (~75%) слева, блок итогов (~25%) справа.
               FormRow=SimpleGrid(4 кол.), FormCol span 3 / span 1. */}
-          <FormRow cols={4}>
-            <FormCol span={3}>
+          <FormRow cols={4} recordCols={1}>
+            <FormCol span={3} recordSpan={1}>
               <Field
                 name="order_line_ids"
                 label=""

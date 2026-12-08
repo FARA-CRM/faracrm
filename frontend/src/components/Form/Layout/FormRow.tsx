@@ -1,9 +1,11 @@
+import { useFormFields } from '../FormContext';
 import { ReactNode, Children } from 'react';
 import { SimpleGrid, Box } from '@mantine/core';
 import classes from './FormLayout.module.css';
 
 interface FormRowProps {
   children: ReactNode;
+  recordCols?: number;
   cols?: number; // количество колонок (по умолчанию = количеству детей)
   spacing?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
   breakpoint?: 'xs' | 'sm' | 'md' | 'lg' | 'xl'; // брейкпоинт для схлопывания в одну колонку
@@ -27,11 +29,14 @@ interface FormRowProps {
 export function FormRow({
   children,
   cols,
+  recordCols,
   spacing = 'md',
   breakpoint = 'sm',
 }: FormRowProps) {
+  const { recordCards } = useFormFields();
   const childCount = Children.count(children);
   const columnCount = cols || childCount;
+  const cardColumns = recordCols ?? columnCount;
 
   // Responsive колонки
   const responsiveCols: Record<string, number> = {
@@ -41,7 +46,8 @@ export function FormRow({
 
   return (
     <SimpleGrid
-      cols={responsiveCols}
+      type={recordCards ? 'container' : 'media'}
+      cols={recordCards ? { base: 1, '480px': Math.min(cardColumns, 2), '720px': cardColumns } : responsiveCols}
       spacing={spacing}
       className={classes.formRow}
     >
@@ -52,6 +58,7 @@ export function FormRow({
 
 interface FormColProps {
   children: ReactNode;
+  recordSpan?: number;
   span?: number; // сколько колонок занимает (для Grid)
   gap?: string | number; // промежуток между вложенными элементами
 }
@@ -68,7 +75,8 @@ interface FormColProps {
  *   <Field name="contacts" />
  * </FormRow>
  */
-export function FormCol({ children, span = 1, gap }: FormColProps) {
+export function FormCol({ children, span = 1, recordSpan, gap }: FormColProps) {
+  const { recordCards } = useFormFields();
   // Конвертируем Mantine spacing token в CSS variable
   const gapValue = gap
     ? `var(--mantine-spacing-${gap})`
@@ -77,7 +85,7 @@ export function FormCol({ children, span = 1, gap }: FormColProps) {
   return (
     <Box
       style={{
-        gridColumn: `span ${span}`,
+        gridColumn: `span ${recordCards ? recordSpan ?? span : span}`,
         display: gap ? 'flex' : undefined,
         flexDirection: gap ? 'column' : undefined,
         gap: gapValue,

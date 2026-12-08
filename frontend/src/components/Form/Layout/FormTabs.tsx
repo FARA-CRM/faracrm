@@ -1,3 +1,4 @@
+import { useFormFields } from '../FormContext';
 import {
   ReactNode,
   ReactElement,
@@ -7,6 +8,7 @@ import {
   useContext,
 } from 'react';
 import { Tabs, Box, Badge } from '@mantine/core';
+import { FormSectionCard } from './FormSectionCard';
 import classes from './FormLayout.module.css';
 import {
   useExtensions,
@@ -97,6 +99,7 @@ export function FormTabs({
   variant = 'default',
   orientation = 'horizontal',
 }: FormTabsProps) {
+  const { recordCards } = useFormFields();
   const extensionTabs = useFormTabExtensions();
   const extensionsBefore = useExtensions('before:FormTabs');
   const extensionsAfter = useExtensions('after:FormTabs');
@@ -131,42 +134,50 @@ export function FormTabs({
         <Ext key={i} />
       ))}
       <FormTabsExtraContext.Provider value={NO_TABS}>
-        <Box className={classes.tabsContainer}>
-          <Tabs
-            defaultValue={defaultValue}
-            variant={variant}
-            orientation={orientation}
-            classNames={{
-              root: classes.tabsRoot,
-              list: classes.tabsList,
-              tab: classes.tab,
-              panel: classes.tabPanel,
-            }}>
-            <Tabs.List>
-              {tabs.map(tab => (
-                <Tabs.Tab
-                  key={tab.name}
-                  value={tab.name}
-                  leftSection={tab.icon}
-                  rightSection={
-                    tab.badge !== undefined ? (
-                      <Badge size="sm" variant="filled" radius="xl">
-                        {tab.badge}
-                      </Badge>
-                    ) : undefined
-                  }>
-                  {tab.label}
-                </Tabs.Tab>
-              ))}
-            </Tabs.List>
+        {recordCards ? (
+          tabs.map(tab => (
+            <FormSectionCard key={tab.name} title={tab.label} icon={tab.icon}
+              badge={tab.badge === undefined ? undefined : <Badge size="sm">{tab.badge}</Badge>}>
+              <TabContent name={tab.name}>{tab.children}</TabContent>
+            </FormSectionCard>))
+        ) : (
+          <Box className={classes.tabsContainer}>
+            <Tabs
+              defaultValue={defaultValue}
+              variant={variant}
+              orientation={orientation}
+              classNames={{
+                root: classes.tabsRoot,
+                list: classes.tabsList,
+                tab: classes.tab,
+                panel: classes.tabPanel,
+              }}>
+              <Tabs.List>
+                {tabs.map(tab => (
+                  <Tabs.Tab
+                    key={tab.name}
+                    value={tab.name}
+                    leftSection={tab.icon}
+                    rightSection={
+                      tab.badge !== undefined ? (
+                        <Badge size="sm" variant="filled" radius="xl">
+                          {tab.badge}
+                        </Badge>
+                      ) : undefined
+                    }>
+                    {tab.label}
+                  </Tabs.Tab>
+                ))}
+              </Tabs.List>
 
-            {tabs.map(tab => (
-              <Tabs.Panel key={tab.name} value={tab.name} pt="md">
-                <TabContent name={tab.name}>{tab.children}</TabContent>
-              </Tabs.Panel>
-            ))}
-          </Tabs>
-        </Box>
+              {tabs.map(tab => (
+                <Tabs.Panel key={tab.name} value={tab.name} pt="md">
+                  <TabContent name={tab.name}>{tab.children}</TabContent>
+                </Tabs.Panel>
+              ))}
+            </Tabs>
+          </Box>
+        )}
       </FormTabsExtraContext.Provider>
       {extensionsAfter.map((Ext, i) => (
         <Ext key={i} />
