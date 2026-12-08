@@ -4,6 +4,7 @@ import { useTestConnectorMutation } from '@/services/api/chat';
 import { FieldChar } from '@/components/Form/Fields/FieldChar';
 import { FormRow, FormSection } from '@/components/Form/Layout';
 import { useTranslation } from 'react-i18next';
+import { useParams } from 'react-router-dom';
 import { useFormContext } from '@/components/Form/FormContext';
 import { registerExtension } from '@/shared/extensions';
 import { WebhookSection } from '@/fara_chat/components/WebhookSection';
@@ -15,6 +16,9 @@ import { WebhookSection } from '@/fara_chat/components/WebhookSection';
 export function ViewFormConnectorTelegram() {
   const { t } = useTranslation('chat');
   const form = useFormContext();
+  const { id } = useParams<{ id: string }>();
+  const connectorId = Number(id);
+  const hasSavedConnector = Number.isSafeInteger(connectorId) && connectorId > 0;
   const [testConnector, { isLoading }] = useTestConnectorMutation();
 
   if (form.values?.type !== 'telegram') {
@@ -54,11 +58,11 @@ export function ViewFormConnectorTelegram() {
       <Button
         variant="light"
         loading={isLoading}
-        disabled={!form.values?.id || form.isDirty()}
+        disabled={!hasSavedConnector}
         onClick={async () => {
           try {
             const response = await testConnector({
-              connectorId: Number(form.values.id),
+              connectorId,
             }).unwrap();
             notifications.show({
               message: t(
@@ -77,6 +81,9 @@ export function ViewFormConnectorTelegram() {
         }}>
         {t('connector.telegram.testConnection')}
       </Button>
+      <Text size="sm" c="dimmed" mt="xs">
+        {t(hasSavedConnector ? 'connector.telegram.checkSaved' : 'connector.telegram.saveBeforeCheck')}
+      </Text>
     </FormSection>
   );
 }

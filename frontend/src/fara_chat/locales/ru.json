@@ -325,6 +325,8 @@
     "telegram": {
       "proxyUrl": "Прокси для исходящих запросов Telegram",
       "proxyHint": "Используется для запросов из FARA к Telegram Bot API. Входящие события приходят на URL вебхука. Поддерживаются HTTP, HTTPS и SOCKS5.",
+      "checkSaved": "Проверяет сохранённые настройки исходящих запросов к Bot API.",
+      "saveBeforeCheck": "Сохраните коннектор, чтобы проверить доступ к Bot API.",
       "testConnection": "Проверить API",
       "connectionOk": "Telegram API отвечает",
       "connectionFailed": "Не удалось подключиться к Telegram API",

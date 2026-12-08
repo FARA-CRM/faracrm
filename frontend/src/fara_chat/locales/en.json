@@ -325,6 +325,8 @@
     "telegram": {
       "proxyUrl": "Outgoing Telegram proxy",
       "proxyHint": "Applies to requests from FARA to Telegram Bot API. Incoming webhook delivery uses the Webhook URL. Supports HTTP, HTTPS, and SOCKS5.",
+      "checkSaved": "Checks the saved settings for outgoing Bot API requests.",
+      "saveBeforeCheck": "Save the connector to check Bot API access.",
       "testConnection": "Check API",
       "connectionOk": "Telegram API is responding",
       "connectionFailed": "Could not connect to Telegram API",
