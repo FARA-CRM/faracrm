@@ -323,6 +323,10 @@
       "noAuthRequired": "VK uses a community access token for authorization. Configure it in the \"Connection\" tab."
     },
     "telegram": {
+      "receiveMode": "Incoming delivery mode",
+      "receiveModes": {"webhook": "Webhook", "external_polling": "External polling"},
+      "receiveModeHint": "This setting records the configured delivery mode. Start or stop the external poller on its server.",
+      "externalPollingHint": "This bot receives updates through an external poller. Webhook controls apply in Webhook mode.",
       "proxyUrl": "Outgoing Telegram proxy",
       "proxyHint": "Applies to requests from FARA to Telegram Bot API. Incoming webhook delivery uses the Webhook URL. Supports HTTP, HTTPS, and SOCKS5.",
       "checkSaved": "Checks the saved settings for outgoing Bot API requests.",

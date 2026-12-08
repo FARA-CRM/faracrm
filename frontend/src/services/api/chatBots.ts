@@ -8,6 +8,7 @@ export interface BotConnector {
   type: BotType;
   active: boolean;
   webhook_state?: string;
+  telegram_receive_mode?: 'webhook' | 'external_polling';
   external_account_id?: string;
 }
 

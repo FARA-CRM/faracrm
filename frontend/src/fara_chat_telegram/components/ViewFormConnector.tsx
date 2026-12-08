@@ -1,6 +1,7 @@
 import { Button, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useTestConnectorMutation } from '@/services/api/chat';
+import { FieldSelection } from '@/components/Form/Fields/FieldSelection';
 import { FieldChar } from '@/components/Form/Fields/FieldChar';
 import { FormRow, FormSection } from '@/components/Form/Layout';
 import { useTranslation } from 'react-i18next';
@@ -30,6 +31,8 @@ export function ViewFormConnectorTelegram() {
       title={t('connector.groups.telegram', 'Telegram Bot')}
       collapsible>
       <FormRow cols={1}>
+        <FieldSelection name="telegram_receive_mode" label={t('connector.telegram.receiveMode')} />
+        <Text size="sm" c="dimmed">{t('connector.telegram.receiveModeHint')}</Text>
         <FieldChar
           name="access_token"
           label={t('connector.fields.telegramBotToken', 'Bot Token')}
@@ -93,12 +96,16 @@ export function ViewFormConnectorTelegram() {
  * Использует общий компонент WebhookSection.
  */
 export function ViewFormConnectorTelegramWebhooks() {
+  const { t } = useTranslation('chat');
   const form = useFormContext();
 
   if (form.values?.type !== 'telegram') {
     return null;
   }
 
+  if (form.values.telegram_receive_mode === 'external_polling') {
+    return <Text c="dimmed">{t('connector.telegram.externalPollingHint')}</Text>;
+  }
   return <WebhookSection sourceName="Telegram" showConnectorUrl={false} />;
 }
 
@@ -130,14 +137,14 @@ registerExtension(
   'chat_connector',
   ViewFormConnectorTelegram,
   'after:FormTab:connection',
-  ['access_token', 'external_account_id', 'telegram_proxy_url', 'connector_url'],
+  ['access_token', 'external_account_id', 'telegram_proxy_url', 'connector_url', 'telegram_receive_mode'],
 );
 
 registerExtension(
   'chat_connector',
   ViewFormConnectorTelegramWebhooks,
   'after:FormTab:webhooks',
-  ['webhook_url', 'webhook_state', 'webhook_hash'],
+  ['webhook_url', 'webhook_state', 'webhook_hash', 'telegram_receive_mode'],
 );
 
 registerExtension(

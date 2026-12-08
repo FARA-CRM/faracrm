@@ -58,6 +58,9 @@ function BotDetails({ bot }: { bot: BotConnector }) {
   const [error, setError] = useState(false);
   const profile = data?.data;
   const stats = activity?.data;
+  const receiveMode = bot.type === 'telegram'
+    ? (bot.telegram_receive_mode ?? 'webhook')
+    : undefined;
   const canEdit = bot.type === 'telegram' && profile?.status === 'connected';
   const avatar = profile?.avatar_url;
   const avatarSrc = avatar?.startsWith('https://') || avatar?.startsWith('data:image/jpeg;base64,')
@@ -91,6 +94,7 @@ function BotDetails({ bot }: { bot: BotConnector }) {
           <Badge color={bot.active ? 'blue' : 'gray'}>
             {t(bot.active ? 'bots.enabled' : 'bots.disabled')}
           </Badge>
+          {receiveMode && <Badge variant="light">{t(`connector.telegram.receiveModes.${receiveMode}`)}</Badge>}
         </Group>
         <Group>
           <Button component={Link} to={botChatUrl(bot.id)}>{t('bots.dialogs')}</Button>
@@ -118,7 +122,9 @@ function BotDetails({ bot }: { bot: BotConnector }) {
                   {t(`bots.${profile.status}`)}
                 </Badge>
               )}
-              <Text size="sm">{t('connector.fields.webhookState')}: {bot.webhook_state || '—'}</Text>
+              {receiveMode !== 'external_polling' && (
+                <Text size="sm">{t('connector.fields.webhookState')}: {bot.webhook_state || '—'}</Text>
+              )}
             </Group>
             {canEdit ? (
               <>

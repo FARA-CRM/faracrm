@@ -50,6 +50,9 @@ async def set_connector_webhook(req: Request, connector_id: int):
 
     connector = await env.models.chat_connector.get(connector_id)
 
+    if connector.type == "telegram" and connector.telegram_receive_mode == "external_polling":
+        raise HTTPException(409, "TELEGRAM_EXTERNAL_POLLING_CONFIGURED")
+
     # api_url берётся из SystemSettings (core.api_url) внутри set_webhook.
     # Ранее здесь использовался str(req.base_url) — ненадёжно за nginx:
     # он зависит от X-Forwarded-Host/Proto и может не совпадать с тем,
@@ -266,6 +269,7 @@ BOT_FIELDS = [
     "type",
     "active",
     "webhook_state",
+    "telegram_receive_mode",
     "external_account_id",
 ]
 
