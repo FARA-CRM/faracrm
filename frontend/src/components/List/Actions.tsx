@@ -35,6 +35,7 @@ export function Actions({
   onDeleteError?: () => void;
 }) {
   const { t } = useTranslation('excel');
+  const { t: common } = useTranslation('common');
   const [deleteBulk] = useDeleteBulkMutation();
   const [massOpen, setMassOpen] = useState(false);
 
@@ -63,7 +64,7 @@ export function Actions({
     <>
       <Menu shadow="md" width={220}>
         <Menu.Target>
-          <Button>Actions</Button>
+          <Button variant="light" size="compact-sm">{common('selectionActions')}</Button>
         </Menu.Target>
 
         <Menu.Dropdown>

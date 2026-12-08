@@ -1,4 +1,8 @@
 {
+  "navigationMain": "Overview",
+  "selectionToolbar": "Selected records",
+  "clearSelection": "Clear selection",
+  "selectionActions": "Actions",
   "incomingCall": "Incoming call",
   "outgoingCall": "Outgoing call",
   "callAnswered": "Call answered",

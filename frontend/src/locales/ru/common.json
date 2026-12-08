@@ -1,4 +1,8 @@
 {
+  "navigationMain": "Основное",
+  "selectionToolbar": "Выбранные записи",
+  "clearSelection": "Снять выделение",
+  "selectionActions": "Действия",
   "incomingCall": "Входящий звонок",
   "outgoingCall": "Исходящий звонок",
   "callAnswered": "Отвечен",
