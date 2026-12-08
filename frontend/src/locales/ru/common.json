@@ -1,4 +1,7 @@
 {
+  "userMenu": "Меню пользователя",
+  "newDesign": "Новый дизайн",
+  "discardUnsavedForms": "Есть несохранённые изменения. Продолжить без сохранения?",
   "navigationMain": "Основное",
   "selectionToolbar": "Выбранные записи",
   "clearSelection": "Снять выделение",

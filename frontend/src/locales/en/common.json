@@ -1,4 +1,7 @@
 {
+  "userMenu": "User menu",
+  "newDesign": "New design",
+  "discardUnsavedForms": "There are unsaved changes. Continue without saving?",
   "navigationMain": "Overview",
   "selectionToolbar": "Selected records",
   "clearSelection": "Clear selection",

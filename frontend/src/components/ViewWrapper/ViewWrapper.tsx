@@ -40,7 +40,7 @@ import {
 } from './viewStateStore';
 import { useLazySearchQuery } from '@/services/api/crudApi';
 import { FilterExpression } from '@/services/api/crudTypes';
-import { useLayoutTheme } from '@/components/ModernTheme/ThemeContext';
+import { useNewDesign } from '@/components/ModernTheme/ThemeContext';
 import classes from './ViewWrapper.module.css';
 
 interface ViewWrapperProps {
@@ -68,7 +68,7 @@ export function ViewWrapper({
   presetFilters = [],
   hideSearch = false,
 }: ViewWrapperProps) {
-  const workspaceLayout = useLayoutTheme().layoutTheme === 'modern';
+  const newDesign = useNewDesign();
   const { t } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
@@ -315,10 +315,10 @@ export function ViewWrapper({
   const headerSlotValue = useMemo(() => ({
     model,
     node: headerSlot,
-    toolbarInHeader: workspaceLayout && viewType === 'list',
-  }), [model, headerSlot, workspaceLayout, viewType]);
+    toolbarInHeader: newDesign && viewType === 'list',
+  }), [model, headerSlot, newDesign, viewType]);
 
-  if (workspaceLayout) {
+  if (newDesign) {
     const { label, labelKey } = modelMenuLabel(model);
     return (
       <FilterContext.Provider value={filterContextValue}>

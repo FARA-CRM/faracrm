@@ -1,3 +1,5 @@
+import { useNewDesign } from '@/components/ModernTheme/ThemeContext';
+import { ChatSections } from './ChatSections';
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { useMediaQuery } from '@mantine/hooks';
 import { useSearchParams } from 'react-router-dom';
@@ -58,6 +60,7 @@ export function ChatPage({
   currentUserName,
 }: ChatPageProps) {
   const { t } = useTranslation('chat');
+  const newDesign = useNewDesign();
   const dispatch = useDispatch<AppDispatch>();
   const [selectedChat, setSelectedChat] = useState<Chat | null>(null);
   // Soft-delete: видимость удалённых сообщений в открытом чате.
@@ -405,6 +408,12 @@ export function ChatPage({
       // --keyboard-inset выставляет VisualViewport-эффект выше: на iOS при
       // открытой клавиатуре поджимаем высоту, чтобы input не ушёл под неё.
       style={{ height: 'calc(100% - var(--keyboard-inset, 0px))' }}>
+      {newDesign && !isMobile && (
+        <Box component="aside" className={styles.sections} aria-label={t('chatSections')}>
+          <ChatSections />
+        </Box>
+      )}
+
       {/* Chat list sidebar */}
       <Box
         className={`${styles.sidebar} ${isMobile && !showSidebar ? styles.hidden : ''}`}>

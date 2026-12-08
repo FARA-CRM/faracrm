@@ -105,3 +105,9 @@
     display: none;
   }
 }
+
+.sections {
+  flex: 0 0 76px;
+  min-height: 0;
+  overflow: hidden;
+}

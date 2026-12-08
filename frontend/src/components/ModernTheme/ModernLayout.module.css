@@ -79,3 +79,193 @@
     }
   }
 }
+
+.designHeader {
+  position: relative;
+  padding-inline-start: var(--mantine-spacing-md);
+}
+
+.designNavbar {
+  overflow: hidden;
+  background: var(--mantine-color-body);
+}
+
+.sidebarIcons > a {
+  justify-content: center;
+  padding-inline: 0;
+}
+
+.sidebarIcons > a > :first-child {
+  margin-inline-end: 0;
+}
+
+.sidebarIcons > a > :nth-child(2) {
+  flex: none;
+}
+
+.sectionSearch {
+  flex-shrink: 0;
+  margin-inline-end: auto;
+}
+
+.sidebarBrandRow { flex-shrink: 0; }
+
+.brandMark {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--mantine-radius-md);
+  background: #009982;
+  color: var(--mantine-color-white);
+  font-size: var(--mantine-font-size-xl);
+  font-weight: 800;
+}
+
+.brandMark:hover {
+  background: #007f6d;
+}
+
+.brandWordmark {
+  display: grid;
+  place-items: center;
+  width: 7rem;
+  height: 44px;
+  border-radius: var(--mantine-radius-md);
+}
+
+.brandWordmark:hover {
+  background: var(--mantine-color-default-hover);
+}
+
+.brandWordmark > svg { width: 100%; transform: scale(1.6); }
+
+@media (width < 62em) {
+  .designHeader { padding-inline-start: 0; }
+}
+
+[data-fara-print] {
+  isolation: isolate;
+}
+
+.main[data-fara-print='main'] {
+  position: relative;
+}
+
+.faraPrint {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: -1;
+  color: var(--mantine-color-teal-6);
+  opacity: 0.11;
+
+  @mixin dark {
+    color: var(--mantine-color-teal-4);
+    opacity: 0.17;
+  }
+}
+
+.faraPrint > svg {
+  position: absolute;
+  width: var(--print-size);
+  aspect-ratio: 1;
+  fill: currentColor;
+  transform: translate(-50%, -50%);
+}
+
+.faraPrint > svg:nth-child(2) {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 4px;
+  stroke-linejoin: round;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .printStem,
+  .printBars,
+  .printStroke {
+    animation-duration: 16s;
+    animation-timing-function: ease-in-out;
+    animation-iteration-count: infinite;
+    animation-delay: var(--print-delay);
+  }
+
+  .printStem { animation-name: printStem; }
+  .printBars { animation-name: printTurn; }
+  .printStroke { animation-name: printMorph; }
+}
+
+@keyframes printStem {
+  0%, 19%, 100% { opacity: 1; }
+  39%, 79% { opacity: 0; }
+}
+
+@keyframes printTurn {
+  0%, 20%, 100% { transform: none; }
+  48%, 77% { transform: rotate(var(--print-angle)); }
+}
+
+@keyframes printMorph {
+  0%, 20%, 100% { d: var(--print-letter); }
+  48%, 77% { d: var(--print-abstract); }
+}
+
+[data-fara-print='header'] .faraPrint {
+  --print-size: clamp(24px, 3.2vw, 42px);
+}
+
+[data-fara-print='header'] .faraPrint > svg { top: 52%; }
+[data-fara-print='header'] .faraPrint > :nth-child(1) { left: 54%; }
+[data-fara-print='header'] .faraPrint > :nth-child(2) { left: 70%; }
+[data-fara-print='header'] .faraPrint > :nth-child(3) { display: none; }
+
+[data-fara-print='sidebar'] .faraPrint {
+  --print-size: clamp(21px, 43%, 58px);
+}
+
+[data-fara-print='sidebar'] .faraPrint > svg {
+  top: var(--print-position);
+  left: 34%;
+}
+
+[data-fara-print='sidebar'] .faraPrint > svg:nth-child(even) {
+  left: 67%;
+}
+
+[data-fara-print='main'] .faraPrint {
+  --print-size: clamp(62px, 10vw, 142px);
+  display: grid;
+  grid-template: repeat(3, minmax(0, 1fr)) / repeat(4, minmax(0, 1fr));
+  place-items: center;
+  opacity: 0.04;
+
+  @mixin dark { opacity: 0.07; }
+}
+
+[data-fara-print='main'] .faraPrint > svg {
+  position: static;
+  width: min(var(--print-size), 80%);
+  max-height: 85%;
+  transform: none;
+}
+
+[data-fara-print='main'] .faraPrint > svg:nth-child(n + 5):nth-child(-n + 8) {
+  transform: translateX(18%);
+}
+
+@media (max-width: 768px) {
+  [data-fara-print='main'] .faraPrint {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  [data-fara-print='main'] .faraPrint > svg:nth-child(n + 7) { display: none; }
+  [data-fara-print='main'] .faraPrint > svg:nth-child(n + 5):nth-child(-n + 6) { transform: none; }
+  [data-fara-print='main'] .faraPrint > svg:nth-child(3),
+  [data-fara-print='main'] .faraPrint > svg:nth-child(4) { transform: translateX(18%); }
+}
+
+@media (max-width: 575px) {
+  [data-fara-print='header'] .faraPrint > :nth-child(n + 2) { display: none; }
+}

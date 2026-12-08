@@ -1,52 +1,33 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Box, Text, SimpleGrid, UnstyledButton, Portal } from '@mantine/core';
 import { IconApps } from '@tabler/icons-react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { MenuGroup, MenuCategory, MenuSimple } from '@config/menuData';
+import { MenuGroup } from '@config/menuData';
 import classes from './AppLauncher.module.css';
 
 interface AppLauncherProps {
   items: MenuGroup[];
-  onSelectGroup: (group: MenuGroup) => void;
+  trigger?: ReactNode;
+  triggerClassName?: string;
+  onSelectGroup?: (group: MenuGroup) => void;
 }
 
-export function AppLauncher({ items, onSelectGroup }: AppLauncherProps) {
+export function firstGroupPath(group: MenuGroup) {
+  return group.to ?? group.submenus?.flatMap(item =>
+    item.type === 'simple' ? [item] : item.submenus,
+  )[0]?.to;
+}
+
+export function AppLauncher({ items, onSelectGroup, trigger, triggerClassName }: AppLauncherProps) {
   const [opened, setOpened] = useState(false);
   const { t } = useTranslation();
   const navigate = useNavigate();
 
-  // Рекурсивный поиск первого simple элемента
-  const findFirstSimple = (
-    menuItems: (MenuSimple | MenuCategory)[],
-  ): MenuSimple | undefined => {
-    for (const item of menuItems) {
-      if (item.type === 'simple') {
-        return item;
-      }
-      if (item.type === 'category' && item.submenus?.length) {
-        const found = findFirstSimple(item.submenus);
-        if (found) return found;
-      }
-    }
-    return undefined;
-  };
-
   const handleGroupClick = (group: MenuGroup) => {
-    // Выбираем группу для отображения подменю в хедере
-    onSelectGroup(group);
-
-    // Если у группы есть прямой роут, переходим туда
-    if (group.to) {
-      navigate(group.to);
-    } else if (group.submenus && group.submenus.length > 0) {
-      // Иначе переходим на первый пункт подменю
-      const firstSimple = findFirstSimple(group.submenus);
-      if (firstSimple) {
-        navigate(firstSimple.to);
-      }
-    }
-
+    onSelectGroup?.(group);
+    const path = firstGroupPath(group);
+    if (path) navigate(path);
     setOpened(false);
   };
 
@@ -61,10 +42,10 @@ export function AppLauncher({ items, onSelectGroup }: AppLauncherProps) {
     <>
       {/* Кнопка открытия лаунчера */}
       <UnstyledButton
-        className={classes.launcherButton}
+        className={triggerClassName ?? classes.launcherButton}
         onClick={() => setOpened(true)}
         aria-label="Open app launcher">
-        <IconApps size={24} />
+        {trigger ?? <IconApps size={24} />}
       </UnstyledButton>
 
       {/* Fullscreen overlay с приложениями */}

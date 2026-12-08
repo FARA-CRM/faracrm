@@ -1,8 +1,8 @@
 import { useState, useEffect, useMemo } from 'react';
 import { AppShell, Badge, Box, Flex, Group, ActionIcon } from '@mantine/core';
 import { useLocation } from 'react-router-dom';
-import { useMediaQuery } from '@mantine/hooks';
-import { IconChevronLeft, IconChevronRight } from '@tabler/icons-react';
+import { useElementSize, useLocalStorage, useMediaQuery } from '@mantine/hooks';
+import { IconChevronLeft, IconChevronRight, IconHome, IconLayoutSidebar } from '@tabler/icons-react';
 
 import FaraRouters from '@/route/Routers';
 import Logo from '@/components/Logo';
@@ -27,6 +27,12 @@ import { SipErrorBoundary, SipPhoneButton } from '@/fara_sip_phone';
 import { NotificationListener } from '@/components/NotificationToast/NotificationToast';
 import { AppLauncher } from './AppLauncher';
 import { SectionNavigation } from './SectionNavigation';
+import { SectionSearch } from './SectionSearch';
+import { DesignSidebar, brandMark } from './DesignSidebar';
+import { FaraPrint } from './FaraPrint';
+import { HorizontalMenu } from './HorizontalMenu';
+import { MobileSubmenuDrawer } from './MobileSubmenuDrawer';
+import { useNewDesign } from './ThemeContext';
 import { ChatSections } from '@/fara_chat/components/ChatSections';
 import classes from './ModernLayout.module.css';
 import { useSelector } from 'react-redux';
@@ -41,8 +47,15 @@ export function ModernLayout() {
   const [chatSidebarCollapsed, setChatSidebarCollapsed] = useState(false);
   const location = useLocation();
   const isMobile = useMediaQuery('(max-width: 768px)');
-  const compactNavigation = useMediaQuery('(max-width: 960px)');
-  const { t } = useTranslation('workspace');
+  const newDesign = useNewDesign();
+  const { ref: navigationRef, width: navigationWidth } = useElementSize<HTMLDivElement>();
+  const [sidebar, setSidebar] = useLocalStorage<'icons' | 'expanded' | 'hidden'>({
+    key: 'fara-new-design-sidebar',
+    defaultValue: 'icons',
+    getInitialValueInEffect: false,
+  });
+  const { t, i18n } = useTranslation('workspace');
+  const ru = i18n.language.startsWith('ru');
 
   const session = useSelector((state: any) => state.auth.session);
   // Установленные приложения: неустановленные скрываются из лаунчера/меню и
@@ -126,6 +139,13 @@ export function ModernLayout() {
 
   // Карточка квадратов (76px + место под полосу прокрутки) и отступ слева —
   // как у основной области, чтобы она шла вровень со списком чатов.
+  const legacyChatSidebar = isInChat && !newDesign;
+  const designSidebarWidth = sidebar === 'expanded' ? 200 : 64;
+  const designLauncherItems: MenuGroup[] = [
+    { type: 'group', id: 'dashboard', label: ru ? 'Главная' : 'Home', Icon: IconHome, to: '/dashboard' },
+    ...menuItems,
+  ];
+  const showSidebarLabel = ru ? 'Показать сайдбар' : 'Show sidebar';
   const chatNavbarWidth = chatSidebarCollapsed ? 0 : 116;
 
   // На мобильном AppShell.Navbar (квадраты разделов) всегда скрыт — там
@@ -137,9 +157,14 @@ export function ModernLayout() {
       <CallProvider>
         <NotificationListener />
         <AppShell
+        layout={newDesign ? 'alt' : 'default'}
         header={{ height: { base: 48, sm: 60 }, collapsed: headerHidden }}
         navbar={
-          isInChat
+          newDesign ? {
+            width: designSidebarWidth,
+            breakpoint: 'md',
+            collapsed: { mobile: true, desktop: sidebar === 'hidden' },
+          } : legacyChatSidebar
             ? {
                 width: chatNavbarWidth,
                 breakpoint: 'sm',
@@ -161,8 +186,29 @@ export function ModernLayout() {
         padding={{ base: isInChat ? '0px' : 'xs', sm: 'md' }}
         transitionDuration={200}
         transitionTimingFunction="ease">
-        <AppShell.Header className={classes.header}>
-          <Flex align="center" h="100%" gap={{ base: 'xs', sm: 'md' }}>
+        <AppShell.Header className={classes.header} data-fara-print={newDesign ? 'header' : undefined}>
+          {newDesign && <FaraPrint />}
+          <Flex className={newDesign ? classes.designHeader : undefined} align="center" h="100%" gap={{ base: 'xs', sm: 'md' }}>
+            {newDesign ? (
+              <>
+                <Group px="xs" gap={4} wrap="nowrap" hiddenFrom={sidebar === 'hidden' ? undefined : 'md'}>
+                  <AppLauncher items={designLauncherItems} trigger={brandMark} triggerClassName={classes.brandMark} />
+                  {sidebar === 'hidden' && (
+                    <ActionIcon visibleFrom="md" size="lg" variant="default" aria-label={showSidebarLabel}
+                      onClick={() => setSidebar('icons')}>
+                      <IconLayoutSidebar size={19} />
+                    </ActionIcon>
+                  )}
+                </Group>
+                <Flex align="center" gap="xs" wrap="nowrap" style={{ flex: 1, minWidth: 0 }}>
+                  <SectionSearch groups={menuItems} />
+                  <Box ref={navigationRef} style={{ flex: 1, minWidth: 0 }}>
+                    <SectionNavigation key={activeGroup?.id} activeGroup={activeGroup}
+                      mobile={!!isMobile} compact={navigationWidth < 490} />
+                  </Box>
+                </Flex>
+              </>
+            ) : <>
             {/* Кнопка App Launcher */}
             <Group px={{ base: 'xs', sm: 'md' }}>
               <AppLauncher items={menuItems} onSelectGroup={setActiveGroup} />
@@ -194,10 +240,11 @@ export function ModernLayout() {
               </Box>
             )}
 
-            {/* Горизонтальное меню — только tablet+ */}
-            <Box style={{ flex: 1, minWidth: 0 }}>
-              <SectionNavigation activeGroup={activeGroup} mobile={!!isMobile} compact={!!compactNavigation} />
+            <Box visibleFrom="md" style={{ flex: 1, overflow: 'hidden', minWidth: 0 }}>
+              <HorizontalMenu activeGroup={activeGroup} />
             </Box>
+            <Box hiddenFrom="md" style={{ flex: 1 }} />
+            </>}
 
             {/* Правая часть */}
             <Group
@@ -205,6 +252,7 @@ export function ModernLayout() {
               px={{ base: 'xs', sm: 'md' }}
               gap={{ base: 4, sm: 'sm' } as any}
               style={{ flexShrink: 0 }}>
+              {!newDesign && <Box hiddenFrom="md"><MobileSubmenuDrawer activeGroup={activeGroup} /></Box>}
               {/* Иконки модулей (registerHeaderAction): студия и т.п. */}
               {headerActions.map(([key, Action]) => (
                 <Action key={key} />
@@ -237,8 +285,16 @@ export function ModernLayout() {
           </Flex>
         </AppShell.Header>
 
-        {/* Боковая панель только для чатов */}
-        {isInChat && (
+        {newDesign && sidebar !== 'hidden' && (
+          <AppShell.Navbar visibleFrom="md" className={classes.designNavbar} data-fara-print="sidebar">
+            <DesignSidebar items={menuItems} activeGroup={activeGroup} isHome={location.pathname === '/dashboard'}
+              expanded={sidebar === 'expanded'}
+              onExpand={() => setSidebar(sidebar === 'expanded' ? 'icons' : 'expanded')}
+              onHide={() => setSidebar('hidden')} />
+          </AppShell.Navbar>
+        )}
+
+        {legacyChatSidebar && (
           <>
             <AppShell.Navbar withBorder={false} className={classes.chatNavbar}>
               <ChatSections />
@@ -266,7 +322,8 @@ export function ModernLayout() {
           </>
         )}
 
-        <AppShell.Main className={classes.main}>
+        <AppShell.Main className={classes.main} data-fara-print={newDesign ? 'main' : undefined}>
+          {newDesign && <FaraPrint count={12} />}
           <FaraRouters />
         </AppShell.Main>
 

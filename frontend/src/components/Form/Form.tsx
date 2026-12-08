@@ -1,3 +1,4 @@
+import { useTrackUnsavedForm } from './unsavedForms';
 import {
   BaseQueryFn,
   TypedUseQueryHookResult,
@@ -174,6 +175,8 @@ export const Form = <RecordType extends FaraRecord>({
     //   age: Number(values.age) || 0,
     // }),
   });
+
+  useTrackUnsavedForm(form.isDirty);
 
   // Onchange хук - обрабатывает изменения полей с @onchange декоратором
   const { handleFieldChange, onchangeFields } = useOnchange(

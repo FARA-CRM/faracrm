@@ -1,3 +1,4 @@
+import { confirmLayoutChange } from '@/components/Form/unsavedForms';
 import { useEffect, useState } from 'react';
 import {
   Avatar,
@@ -76,7 +77,7 @@ function UserMenu() {
   const { data: publicConfig } = useGetPublicConfigQuery();
 
   // Тема layout
-  const { layoutTheme, setLayoutTheme } = useLayoutTheme();
+  const { layoutTheme, setLayoutTheme, newDesign, setNewDesign } = useLayoutTheme();
   // ВРЕМЕННО: классическая тема (ProtectedLayout) скрыта у всех — Layout.tsx
   // рендерит только modern, поэтому переключатель темы прячем (иначе «мёртвая»
   // кнопка). Возврат: true + вернуть ветку classic в Layout.tsx.
@@ -277,7 +278,7 @@ function UserMenu() {
       withinPortal
       shadow="md">
       <Menu.Target>
-        <UnstyledButton className={classes.user}>
+        <UnstyledButton className={classes.user} aria-label={t('common:userMenu')}>
           <Group gap={7}>
             <Avatar
               src={avatarSrc}
@@ -351,6 +352,13 @@ function UserMenu() {
             ))}
           </Menu.Dropdown>
         </Menu>
+
+        <Menu.CheckboxItem checked={newDesign} closeMenuOnClick
+          onChange={enabled => {
+            if (confirmLayoutChange(t('common:discardUnsavedForms'))) setNewDesign(enabled);
+          }}>
+          {t('common:newDesign')}
+        </Menu.CheckboxItem>
 
         {/* Тема интерфейса — подменю. ВРЕМЕННО СКРЫТО (см. флаг выше). */}
         {SHOW_LAYOUT_THEME_SWITCHER && (
