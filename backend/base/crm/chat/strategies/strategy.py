@@ -270,6 +270,8 @@ class ChatStrategyBase(ABC):
                 e,
                 exc_info=True,
             )
+            if self.strategy_type == "telegram":
+                raise
             # Возвращаем OK чтобы провайдер не повторял запрос
             return {"ok": True}
 

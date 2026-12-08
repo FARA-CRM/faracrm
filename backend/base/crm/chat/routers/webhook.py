@@ -114,4 +114,13 @@ async def chat_webhook(
     if isinstance(result, str):
         return PlainTextResponse(result, status_code=HTTP_200_OK)
 
+    callback = payload.get("callback_query")
+    if (
+        connector.type == "telegram"
+        and isinstance(callback, dict)
+        and isinstance(callback.get("id"), str)
+        and req.headers.get("X-Telegram-Bot-Api-Secret-Token")
+    ):
+        result = {"method": "answerCallbackQuery", "callback_query_id": callback["id"]}
+
     return JSONResponse(content=result, status_code=HTTP_200_OK)
