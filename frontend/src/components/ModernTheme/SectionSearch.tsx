@@ -37,7 +37,7 @@ export function SectionSearch({ groups }: { groups: MenuGroup[] }) {
     </Tooltip>
     <Modal opened={opened} onClose={close} title={label}>
       <Stack gap="xs">
-        <TextInput autoFocus aria-label={label} leftSection={<IconSearch size={16} />} value={query}
+        <TextInput data-autofocus aria-label={label} leftSection={<IconSearch size={16} />} value={query}
           onChange={event => setQuery(event.currentTarget.value)} />
         {options.map(item => (
           <Button key={item.to} variant="default" component={Link} to={item.to} onClick={close}>
