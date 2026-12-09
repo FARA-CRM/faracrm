@@ -42,7 +42,7 @@ class ChatCallPaginationTest(IsolatedAsyncioTestCase):
                 )
                 member = SimpleNamespace(id=1, is_admin=False, last_read_message_id=0)
                 with patch.object(messages.ChatMember, "get_membership", AsyncMock(return_value=member)):
-                    response = await messages.get_messages(req, 4, limit=2, before_id=9, include_deleted=0)
+                    response = await messages.get_messages(req, 4, limit=2, before_id=9, include_deleted=0, connector_id=None)
 
                 env.models.call.list_for_chat.assert_awaited_once_with(
                     env, 4, time_from=boundary, limit=2,
