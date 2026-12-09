@@ -29,6 +29,8 @@ deploy/
 только nginx-reverse-proxy, который терминирует HTTPS и проксирует запросы
 к контейнерам `frontend` и `backend` через docker-сеть основного композа.
 
+[Настройка ЮKassa и статического QR СБП для заказов](order-payments.md).
+
 ## Сценарий деплоя на чистый Ubuntu 24.04
 
 ### 1. DNS

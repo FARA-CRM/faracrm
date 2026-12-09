@@ -66,7 +66,7 @@ function TabContent({ name, children }: { name: string; children: ReactNode }) {
 }
 
 interface FormTabsProps {
-  children: ReactElement<FormTabProps> | ReactElement<FormTabProps>[];
+  children: ReactNode;
   defaultTab?: string;
   variant?: 'default' | 'outline' | 'pills';
   orientation?: 'horizontal' | 'vertical';
