@@ -1,0 +1,18 @@
+services:
+  backend:
+    build:
+      dockerfile: docker/moroz-orders-local.Dockerfile
+    environment:
+      AUTH__COOKIE_SECURE: "false"
+      WEB_WORKERS: "1"
+    ports: !reset []
+  frontend:
+    ports: !override
+      - "127.0.0.1:8951:80"
+    networks:
+      - default
+      - ingress
+networks:
+  default:
+    internal: true
+  ingress:

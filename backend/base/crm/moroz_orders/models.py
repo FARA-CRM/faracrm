@@ -1,0 +1,92 @@
+"""Fulfilment data that belongs to a native sale."""
+
+from backend.base.crm.users.audit_mixin import AuditMixin
+from backend.base.system.core.enviroment import env
+from backend.base.system.dotorm.dotorm.fields import Boolean, Char, Decimal, Integer, Many2one, Selection, Text
+from backend.base.system.dotorm.dotorm.model import DotModel
+
+
+class MorozOrder(AuditMixin, DotModel):
+    __table__ = "moroz_order"
+
+    id: int = Integer(primary_key=True)
+    sale_id: "Sale" = Many2one(
+        lambda: env.models.sale, required=True, unique=True, ondelete="restrict",
+    )
+    intake_key: str = Char(max_length=100, required=True, unique=True, copy=False)
+    state: str = Selection(
+        options=[
+            ("story", "Выбор сюжета"), ("materials", "Ждём материалы"), ("payment", "Ждём оплату"),
+            ("paid", "Оплачено"), ("production", "В производстве"),
+            ("ready", "Готово"), ("delivered", "Доставлено"),
+        ],
+        required=True, default="materials", index=True,
+    )
+    story_id: "MorozStory | None" = Many2one(lambda: env.models.moroz_story, ondelete="restrict")
+    channel_id: "MorozChannel | None" = Many2one(lambda: env.models.moroz_channel, ondelete="restrict")
+    chat_id: "Chat | None" = Many2one(lambda: env.models.chat, index=True, ondelete="restrict")
+    external_chat_key: str | None = Char(max_length=255, copy=False)
+    materials_ready: bool = Boolean(default=False)
+    qr_state: str = Selection(
+        options=[("idle", "Не отправлен"), ("sending", "Отправляется"),
+                 ("sent", "Отправлен"), ("uncertain", "Требует проверки")],
+        default="idle", copy=False,
+    )
+    qr_attachment_id: "Attachment | None" = Many2one(lambda: env.models.attachment, ondelete="restrict", copy=False)
+    qr_amount: float | None = Decimal(16, 2, copy=False)
+    receipt_pending: bool = Boolean(default=False, copy=False)
+    receipt_id: "Attachment | None" = Many2one(lambda: env.models.attachment, ondelete="restrict", copy=False)
+    payment_reference: str | None = Char(max_length=128, unique=True, copy=False)
+    result_id: "Attachment | None" = Many2one(
+        lambda: env.models.attachment, ondelete="restrict", copy=False,
+    )
+    delivery_reference: str | None = Char(max_length=128, unique=True, copy=False)
+
+
+class MorozStory(AuditMixin, DotModel):
+    __table__ = "moroz_story"
+
+    id: int = Integer(primary_key=True)
+    code: str = Char(max_length=32, required=True, unique=True)
+    name: str = Char(max_length=100, required=True)
+    description: str = Text(required=True)
+    active: bool = Boolean(default=True)
+    product_id: "Product" = Many2one(lambda: env.models.product, required=True, ondelete="restrict")
+
+
+class MorozStoryExample(AuditMixin, DotModel):
+    __table__ = "moroz_story_example"
+
+    id: int = Integer(primary_key=True)
+    story_id: "MorozStory" = Many2one(lambda: env.models.moroz_story, required=True, index=True, ondelete="cascade")
+    name: str = Char(max_length=100, required=True)
+    public_url: str = Char(max_length=500, required=True)
+    active: bool = Boolean(default=True)
+
+
+class MorozChannel(AuditMixin, DotModel):
+    __table__ = "moroz_channel"
+
+    id: int = Integer(primary_key=True)
+    name: str = Char(max_length=100, required=True)
+    connector_id: "ChatConnector" = Many2one(
+        lambda: env.models.chat_connector, required=True, unique=True, ondelete="cascade",
+    )
+    funnel_id: "SaleFunnel | None" = Many2one(lambda: env.models.sale_funnel, ondelete="restrict")
+    active: bool = Boolean(default=False)
+
+
+class MorozMaterial(AuditMixin, DotModel):
+    __table__ = "moroz_material"
+
+    id: int = Integer(primary_key=True)
+    order_id: MorozOrder = Many2one(lambda: env.models.moroz_order, required=True, index=True, ondelete="cascade")
+    source_id: "Attachment" = Many2one(lambda: env.models.attachment, required=True, unique=True, ondelete="cascade")
+    attachment_id: "Attachment" = Many2one(lambda: env.models.attachment, required=True, ondelete="cascade")
+
+
+class MorozIncomingEvent(DotModel):
+    __table__ = "moroz_incoming_event"
+
+    id: int = Integer(primary_key=True)
+    message_id: "ChatMessage" = Many2one(lambda: env.models.chat_message, required=True, unique=True, ondelete="cascade")

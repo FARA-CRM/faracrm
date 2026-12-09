@@ -1,0 +1,40 @@
+"""Native FARA video order workflow."""
+
+from backend.base.crm.security.acl_post_init_mixin import ACL
+from backend.base.crm.security.utils import init_module_roles
+from backend.base.system.core.app import App
+
+OPERATOR = "moroz_order_operator"
+CASHIER = "moroz_order_cashier"
+
+
+class MorozOrdersApp(App):
+    info = {
+        "name": "Почта Деда Мороза · заказы",
+        "summary": "Video order workflow on native FARA sales",
+        "author": "FARA ERP",
+        "category": "Media",
+        "version": "1.0.0.0",
+        "license": "FARA CRM License v1.0",
+        "depends": ["sales", "leads", "attachments", "auth", "chat"],
+        "post_init": True,
+        "auto_install": False,
+    }
+
+    ROLE_ACL = {
+        "system_admin": {
+            "moroz_story": ACL.FULL, "moroz_story_example": ACL.FULL, "moroz_channel": ACL.FULL,
+        },
+    }
+
+    async def after_chat_incoming(self, context):
+        from .chat_intake import handle_incoming
+
+        await handle_incoming(context)
+
+    async def post_init(self, app):
+        await init_module_roles(app.state.env, "moroz_orders", [
+            (OPERATOR, "Дед Мороз: ведение видеозаказов"),
+            (CASHIER, "Дед Мороз: подтверждение оплаты"),
+        ])
+        await super().post_init(app)

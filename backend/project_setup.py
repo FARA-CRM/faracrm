@@ -293,6 +293,10 @@ from backend.base.crm.attachments_git.app import AttachmentsGitApp
 from backend.base.crm.leads.app import LeadsApp
 from backend.base.crm.partners.app import PartnersApp
 from backend.base.crm.sales.app import SalesApp
+from backend.base.crm.moroz_orders.app import MorozOrdersApp
+from backend.base.crm.moroz_orders.models import (
+    MorozChannel, MorozIncomingEvent, MorozMaterial, MorozOrder, MorozStory, MorozStoryExample,
+)
 from backend.base.crm.products.app import ProductsApp
 from backend.base.crm.company.app import CompanyApp
 from backend.base.crm.chat.app import ChatApp
@@ -393,6 +397,12 @@ class Models(ModelsCore, ExtensibleMixin):
     # crm
     sale_line = SaleLine
     sale = Sale
+    moroz_order = MorozOrder
+    moroz_channel = MorozChannel
+    moroz_incoming_event = MorozIncomingEvent
+    moroz_material = MorozMaterial
+    moroz_story = MorozStory
+    moroz_story_example = MorozStoryExample
     sale_stage = SaleStage
     sale_funnel = SaleFunnel
     team_crm = TeamCrm
@@ -464,6 +474,7 @@ class Apps(AppsCore):
     leads = LeadsApp()
     partners = PartnersApp()
     sales = SalesApp()
+    moroz_orders = MorozOrdersApp()
     products = ProductsApp()
     company = CompanyApp()
     chat = ChatApp()
