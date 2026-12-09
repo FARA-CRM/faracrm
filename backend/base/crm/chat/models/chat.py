@@ -799,7 +799,7 @@ class Chat(AuditMixin, DotModel):
         sections = {row["id"]: row["section"] for row in rows}
 
         # Параллельно: вне транзакции каждый запрос идёт своим соединением.
-        chats, members, last_messages, unread_rows = await asyncio.gather(
+        chats, members, last_messages, unread_rows, connectors = await asyncio.gather(
             self.search(
                 filter=[("id", "in", chat_ids)],
                 fields=[
@@ -816,6 +816,7 @@ class Chat(AuditMixin, DotModel):
             env.models.chat_member.list_for_chats(chat_ids),
             env.models.chat_message.last_by_chat(chat_ids),
             env.models.chat_message.unread_counts(user.id, chat_ids),
+            env.models.chat_external_chat.connectors_for_chats(chat_ids),
         )
         unread = {row["chat_id"]: row["unread_count"] for row in unread_rows}
 
@@ -832,10 +833,7 @@ class Chat(AuditMixin, DotModel):
                     # уведомления в его квадрате.
                     "section": sections[chat.id],
                     "active": chat.active,
-                    # Всегда []: поле фронтом не читается, но тип
-                    # Chat.connectors там не опционален. Живой пикер —
-                    # GET /chats/{id}/connectors.
-                    "connectors": [],
+                    "connectors": connectors.get(chat.id, []),
                     "last_message_date": (
                         chat.last_message_date.isoformat()
                         if chat.last_message_date
