@@ -1,4 +1,13 @@
 {
+  "sectionOrder": {
+    "edit": "Edit",
+    "editTitle": "Edit section order",
+    "title": "Chat section order",
+    "default": "Default",
+    "drag": "Drag: {{name}}",
+    "visibility": "Show: {{name}}",
+    "hint": "Drag the sections into order and hide any you do not need. The first visible section opens by default."
+  },
   "menu": {
     "chats": "Chats",
     "chat_connector": "Connectors",
