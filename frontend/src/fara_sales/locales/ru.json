@@ -1,4 +1,17 @@
 {
+  "form": {
+    "main": "Основная информация",
+    "customer": "Клиент",
+    "details": "Доп. информация",
+    "line": "Позиция заказа",
+    "pricesAndQuantity": "Цены и количество",
+    "name": "Название",
+    "settings": "Настройки",
+    "orderProgress": "Проставлять прогресс заказам",
+    "foldedInKanban": "Свёрнута в канбане",
+    "discountedTotal": "Итого со скидкой",
+    "discountPercent": "Скидка {{percent}}%"
+  },
   "menu": {
     "title": "Продажи",
     "sales": "Заказы",

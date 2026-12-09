@@ -1,22 +1,11 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit';
+import { loadSession } from '@/services/auth/sessionStorage';
 import type { Session } from '@services/auth/types';
 import { RootState } from '@store/store';
 
 type AuthState = {
   session?: Session;
 };
-
-function loadSession(): Session | undefined {
-  try {
-    const raw = localStorage.getItem('session');
-    if (!raw) return undefined;
-    const parsed = JSON.parse(raw);
-    // Проверяем что это валидная сессия, а не пустой объект
-    return parsed?.token ? (parsed as Session) : undefined;
-  } catch {
-    return undefined;
-  }
-}
 
 const initialState: AuthState = {
   session: loadSession(),
@@ -34,14 +23,25 @@ const slice = createSlice({
       state.session = session;
     },
 
+    setSessionLanguage: (
+      state,
+      { payload: { token, code } }: PayloadAction<{ token: string; code: string }>,
+    ) => {
+      if (state.session?.token !== token || state.session.user_id.lang_code === code) return;
+      state.session.user_id.lang_code = code;
+      localStorage.setItem('session', JSON.stringify(state.session));
+    },
+
     logOut: () => {
+      const language = localStorage.getItem('i18nextLng');
       localStorage.clear();
+      if (language) localStorage.setItem('i18nextLng', language);
       return { session: undefined };
     },
   },
 });
 
-export const { storeSession, logOut } = slice.actions;
+export const { storeSession, setSessionLanguage, logOut } = slice.actions;
 
 export default slice.reducer;
 

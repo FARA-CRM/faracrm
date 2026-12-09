@@ -1,4 +1,17 @@
 {
+  "form": {
+    "main": "General information",
+    "customer": "Customer",
+    "details": "Additional information",
+    "line": "Order line",
+    "pricesAndQuantity": "Prices and quantity",
+    "name": "Name",
+    "settings": "Settings",
+    "orderProgress": "Automatically set order progress",
+    "foldedInKanban": "Folded in Kanban",
+    "discountedTotal": "Total after discount",
+    "discountPercent": "Discount {{percent}}%"
+  },
   "menu": {
     "title": "Sales",
     "sales": "Sales",
