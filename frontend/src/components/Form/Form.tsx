@@ -1,3 +1,6 @@
+import { useTranslation } from 'react-i18next';
+import { RecordRelatedPanels } from './Panels/RecordRelatedPanels';
+import recordClasses from './RecordForm.module.css';
 import {
   BaseQueryFn,
   TypedUseQueryHookResult,
@@ -48,6 +51,7 @@ export const Form = <RecordType extends FaraRecord>({
   model,
   embeddedRecordId,
   recordLayout: RecordLayout,
+  recordCards = false,
   isCreateForm,
   createPrefill,
   parentFieldName,
@@ -64,6 +68,7 @@ export const Form = <RecordType extends FaraRecord>({
 }: {
   model: string;
   embeddedRecordId?: string;
+  recordCards?: boolean;
   recordLayout?: ComponentType<RecordFormLayoutProps>;
   isCreateForm?: boolean;
   createPrefill?: Partial<RecordType>;
@@ -80,6 +85,7 @@ export const Form = <RecordType extends FaraRecord>({
   actions?: React.ReactNode;
   pollingInterval?: number;
 }) => {
+  const { t } = useTranslation('common');
   const { pathname } = useLocation();
   const [fieldsServer, setFieldsServer] = useState<
     Record<string, GetFormField>
@@ -203,6 +209,25 @@ export const Form = <RecordType extends FaraRecord>({
   // Panel state (активности / сообщения / вложения)
   const [activePanel, setActivePanel] = useState<PanelType>(null);
   const showPanels = !RecordLayout && !embeddedRecordId && !isCreateForm && id && !modalClose && !parentForm;
+  type RelatedPanel = NonNullable<PanelType>;
+  const [related, setRelated] = useState<{ id?: string; opened: RelatedPanel[]; visited: RelatedPanel[] }>({
+    opened: [], visited: [],
+  });
+  const relatedForRecord = related.id === id ? related : { opened: [], visited: [] };
+  const toggleRelated = (panel: PanelType) => {
+    if (!panel) return;
+    setRelated(previous => {
+      const current = previous.id === id ? previous : { opened: [], visited: [] };
+      return {
+        id,
+        opened: current.opened.includes(panel)
+          ? current.opened.filter(item => item !== panel)
+          : [...current.opened, panel],
+        visited: current.visited.includes(panel) ? current.visited : [...current.visited, panel],
+      };
+    });
+  };
+
 
   const handleTogglePanel = useCallback((panel: PanelType) => {
     setActivePanel(prev => (prev === panel ? null : panel));
@@ -302,7 +327,9 @@ export const Form = <RecordType extends FaraRecord>({
       onCreated={onCreated}
       actions={actions}
       activePanel={activePanel}
-      onTogglePanel={showPanels ? handleTogglePanel : undefined}
+      openedPanels={recordCards ? relatedForRecord.opened : undefined}
+      recordTitle={recordCards ? String(data?.data?.name || t(isCreateForm ? 'newRecord' : 'record')) : undefined}
+      onTogglePanel={showPanels ? (recordCards ? toggleRelated : handleTogglePanel) : undefined}
     />
   );
   const formBody = (
@@ -318,13 +345,22 @@ export const Form = <RecordType extends FaraRecord>({
   return (
     <FormFieldsContext.Provider value={formFieldsContextValue}>
       <FormSettingsProvider
-        labelPosition={embeddedRecordId || RecordLayout ? 'top' : labelPosition}
+        labelPosition={embeddedRecordId || RecordLayout || recordCards ? 'top' : labelPosition}
         labelWidth={labelWidth}>
         <FormProvider form={form}>
           <ExtensionsContext.Provider value={model}>
             {provided.providers}
             {RecordLayout && id ? (
               <RecordLayout recordId={id} record={data?.data} loadFailed={isError} toolbar={toolbar} form={formBody} />
+            ) : recordCards ? (
+              <div className={recordClasses.record}>
+                {toolbar}
+                <div className={recordClasses.body}>
+                  <div className={recordClasses.fields}>{formBody}</div>
+                  {showPanels && <RecordRelatedPanels model={model} id={Number(id)}
+                    opened={relatedForRecord.opened} visited={relatedForRecord.visited} onClose={toggleRelated} />}
+                </div>
+              </div>
             ) : (
               <Box
                 style={{ display: 'flex', height: '100%', overflow: 'hidden' }}>

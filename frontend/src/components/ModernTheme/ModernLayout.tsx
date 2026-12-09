@@ -2,7 +2,7 @@ import { workspacePath } from '@/fara_workspace/paths';
 import { useEffect, useMemo, useState } from 'react';
 import { AppShell, Badge, Box, Flex, Group, NavLink, ScrollArea, ActionIcon, Menu, Tooltip, Stack, Divider, Button } from '@mantine/core';
 import { Link, matchPath, useLocation } from 'react-router-dom';
-import { useMediaQuery } from '@mantine/hooks';
+import { useLocalStorage, useMediaQuery } from '@mantine/hooks';
 import { IconHome, IconLayoutSidebar, IconChevronLeft, IconCheck, IconPencil, IconColumns2, IconChevronRight, IconLayoutSidebarFilled } from '@tabler/icons-react';
 
 import FaraRouters from '@/route/Routers';
@@ -52,8 +52,10 @@ export function ModernLayout() {
   const { t, i18n } = useTranslation('workspace');
   const homeLabel = i18n.language.startsWith('ru') ? 'Главная' : 'Home';
   const ru = i18n.language.startsWith('ru');
-  const [workspaceExpanded, setWorkspaceExpanded] = useState(false);
-  const [workspaceSidebarHidden, setWorkspaceSidebarHidden] = useState(false);
+  const [workspaceExpanded, setWorkspaceExpanded] = useLocalStorage({ key: 'fara-workspace-sidebar-expanded', defaultValue: false, getInitialValueInEffect: false });
+  const [workspaceSidebarHidden, setWorkspaceSidebarHidden] = useLocalStorage({
+    key: 'fara-workspace-sidebar-hidden', defaultValue: false, getInitialValueInEffect: false,
+  });
   const [sidebar, setSidebar] = useState(() => localStorage.getItem('fara.sidebar.mode') ?? 'wide');
   const [width, setWidth] = useState(() => Number(localStorage.getItem('fara.sidebar.width')) || 200);
   const [resizing, setResizing] = useState(false);
@@ -287,7 +289,7 @@ export function ModernLayout() {
           </Flex>
         </AppShell.Header>
 
-        <AppShell.Navbar visibleFrom={workspace ? 'md' : undefined}
+        {(!workspace || !workspaceSidebarHidden) && <AppShell.Navbar visibleFrom={workspace ? 'md' : undefined}
           className={workspace ? classes.workspaceNavbar : undefined} data-fara-print={workspace ? 'sidebar' : undefined}>
           {workspace && <FaraPrint count={8} />}
           <Flex h="100%" style={{ minHeight: 0 }}>
@@ -418,7 +420,7 @@ export function ModernLayout() {
             )}
             {chatSectionsInShell && <Box w={104} p="xs" style={{ minHeight: 0 }}><ChatSections /></Box>}
           </Flex>
-        </AppShell.Navbar>
+        </AppShell.Navbar>}
 
         <AppShell.Main className={classes.main} data-fara-print={workspace ? 'main' : undefined}>
           {workspace && <FaraPrint count={12} />}

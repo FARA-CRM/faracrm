@@ -1,4 +1,9 @@
 {
+  "userMenu": "Меню пользователя",
+  "newRecord": "Новая запись",
+  "record": "Карточка",
+  "recordRelatedPanels": "Связанные разделы",
+  "hideRecordPanel": "Скрыть {{panel}}",
   "accountMenu": "Меню пользователя",
   "designWorkspace": "Новый дизайн",
   "incomingCall": "Входящий звонок",

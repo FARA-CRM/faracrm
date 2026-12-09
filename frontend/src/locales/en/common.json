@@ -1,4 +1,9 @@
 {
+  "userMenu": "User menu",
+  "newRecord": "New record",
+  "record": "Record",
+  "recordRelatedPanels": "Related sections",
+  "hideRecordPanel": "Hide {{panel}}",
   "accountMenu": "User menu",
   "designWorkspace": "New design",
   "incomingCall": "Incoming call",

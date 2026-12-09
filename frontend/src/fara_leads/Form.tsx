@@ -1,3 +1,4 @@
+import { useWorkspaceLayout } from '@/components/ModernTheme/ThemeContext';
 import { useMemo } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -32,6 +33,7 @@ import { CreateSaleButton } from './CreateSaleButton';
  * остальное — во вкладках (FormTabs).
  */
 export function ViewFormLeads(props: ViewFormProps) {
+  const recordCards = useWorkspaceLayout() && !props.modalClose && !props.parentForm && !props.embeddedRecordId;
   const { pathname, state } = useLocation();
   const createPrefill = useMemo(() => {
     const partner = state?.leadPartner;
@@ -45,6 +47,7 @@ export function ViewFormLeads(props: ViewFormProps) {
       model="leads"
       createPrefill={props.modalClose ? undefined : createPrefill}
       {...props}
+      recordCards={recordCards}
       actions={
         <>
           <CreateSaleButton />
@@ -52,7 +55,7 @@ export function ViewFormLeads(props: ViewFormProps) {
         </>
       }>
       {/* Основная информация */}
-      <FormSection title={t('form.main')} icon={<IconUser size={18} />}>
+      <FormSection presentation={recordCards ? 'details' : 'paper'} title={t('form.main')} icon={<IconUser size={18} />}>
         <FormRow cols={2}>
           <Field name="name" label={t('form.name')} />
           <Field name="type" label={t('leads.type')} />
@@ -102,7 +105,7 @@ export function ViewFormLeads(props: ViewFormProps) {
       </FormSection>
 
       {/* Вкладки */}
-      <FormTabs defaultTab="info">
+      <FormTabs defaultTab="info" presentation={recordCards ? 'sections' : 'tabs'}>
         <FormTab
           name="info"
           label={t('form.details')}
