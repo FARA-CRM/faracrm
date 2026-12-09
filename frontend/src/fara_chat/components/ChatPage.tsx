@@ -9,6 +9,7 @@ import {
   Modal,
   Paper,
   ScrollArea,
+  Tabs,
 } from '@mantine/core';
 import { IconMessageCircle } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
@@ -29,6 +30,7 @@ import { useHideLayoutHeader } from '@/shared/extensions/layoutHeader';
 import { useChatWebSocketContext } from '../context';
 import { useChatFilter } from '../hooks/useChatFilter';
 import { ChatList, getMessagePreview } from './ChatList';
+import { connectorIcon } from './connectorMeta';
 import { ChatHeader } from './ChatHeader';
 import { ChatMessages } from './ChatMessages';
 import { ChatInput } from './ChatInput';
@@ -69,6 +71,10 @@ export function ChatPage({
   // Открытый чат на мобильном — во весь экран, без шапки приложения
   // (назад к списку — стрелка в шапке чата).
   useHideLayoutHeader(!!isMobile && !showSidebar && !!selectedChat);
+  const [sourceTab, setSourceTab] = useState<{
+    chatId: number;
+    connectorId: number;
+  } | null>(null);
   const [selectedConnectorId, setSelectedConnectorId] = useState<number | null>(
     null,
   );
@@ -198,7 +204,20 @@ export function ChatPage({
       { skip: !selectedChat },
     );
 
-  const availableConnectors = connectorsData?.data || [];
+  const availableConnectors = currentConnectors?.data || [];
+  const sources = availableConnectors.filter(connector =>
+    connector.connector_id != null && connector.connector_type !== 'internal',
+  );
+  const connectorNames = new Map(
+    sources.map(connector => [connector.connector_id, connector.connector_name]),
+  );
+  const sourceConnectorId =
+    sources.length > 1 &&
+    sourceTab?.chatId === selectedChat?.id &&
+    sourceTab && connectorNames.has(sourceTab.connectorId)
+      ? sourceTab.connectorId
+      : undefined;
+  const replyConnectorId = sourceConnectorId ?? selectedConnectorId ?? undefined;
 
   // При открытии чата подставляем коннектор по умолчанию из ответа бэкенда:
   // галочка пользователя в свитчере, иначе канал, из которого пришёл чат;
@@ -434,6 +453,35 @@ export function ChatPage({
               showDeletedMessages={showDeletedMessages}
               onToggleShowDeletedMessages={setShowDeletedMessages}
             />
+            {sources.length > 1 && (
+              <ScrollArea type="auto" style={{ flexShrink: 0 }}>
+                <Tabs
+                  value={String(sourceConnectorId ?? 'all')}
+                  onChange={value => {
+                    setSourceTab(
+                      value && value !== 'all'
+                        ? { chatId: selectedChat.id, connectorId: Number(value) }
+                        : null,
+                    );
+                  }}>
+                  <Tabs.List aria-label={t('messageSources')} style={{ flexWrap: 'nowrap' }}>
+                    <Tabs.Tab value="all">{t('all')}</Tabs.Tab>
+                    {sources.map(source => (
+                      <Tabs.Tab
+                        key={source.connector_id}
+                        value={String(source.connector_id)}
+                        leftSection={connectorIcon(source.connector_type, 16)}
+                        title={source.connector_name}
+                        style={{ flexShrink: 0 }}>
+                        <Text component="span" size="sm" truncate maw={180}>
+                          {source.connector_name}
+                        </Text>
+                      </Tabs.Tab>
+                    ))}
+                  </Tabs.List>
+                </Tabs>
+              </ScrollArea>
+            )}
             <Box
               onClick={handleChatAreaClick}
               style={{
@@ -454,6 +502,8 @@ export function ChatPage({
                   skipMarkAsReadRef.current = true;
                 }}
                 showDeletedMessages={showDeletedMessages}
+                connectorId={sourceConnectorId}
+                connectorNames={connectorNames}
               />
             </Box>
             <Box onClick={handleChatAreaClick}>
@@ -462,9 +512,10 @@ export function ChatPage({
                 currentUserId={currentUserId}
                 currentUserName={currentUserName}
                 onTyping={handleTyping}
-                connectorId={selectedConnectorId ?? undefined}
+                connectorId={replyConnectorId}
+                disabled={!currentConnectors}
                 connectors={availableConnectors}
-                onConnectorSelect={setSelectedConnectorId}
+                onConnectorSelect={sourceConnectorId == null ? setSelectedConnectorId : undefined}
                 defaultConnectorId={defaultConnectorId}
                 onSetDefaultConnector={handleSetDefaultConnector}
                 onMessageSent={handleChatAreaClick}
