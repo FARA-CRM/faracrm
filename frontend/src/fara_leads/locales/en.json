@@ -1,7 +1,17 @@
 {
+  "form": {
+    "main": "General information",
+    "name": "Name",
+    "details": "Additional information",
+    "crmTeam": "CRM team",
+    "settings": "Settings",
+    "leadProgress": "Automatically set lead progress",
+    "foldedInKanban": "Folded in Kanban"
+  },
   "menu": {
     "title": "CRM",
     "lead": "Leads",
+    "leads": "Leads",
     "lead_funnel": "Funnels",
     "lead_stage": "Stages",
     "team_crm": "Teams"

@@ -3,6 +3,7 @@ import { RoleRecord } from '@/types/records';
 export interface User {
   id: number;
   name: string;
+  lang_code?: string;
   home_page?: string | null;
   layout_theme?: 'classic' | 'modern';
   notification_popup?: boolean;

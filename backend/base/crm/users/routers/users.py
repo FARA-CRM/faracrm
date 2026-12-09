@@ -175,6 +175,11 @@ async def password_change(req: Request, payload: ChangePasswordInput):
         return JSONResponse(content={"error": "#NOT_FOUND"}, status_code=404)
 
 
+@router_private.get("/sessions/language")
+async def get_session_language(req: Request):
+    return {"code": req.state.session.get_lang()}
+
+
 @router_public.post("/signin")
 async def signin(req: Request, response: Response, payload: UserSigninInput):
     env: "Environment" = req.app.state.env
@@ -190,6 +195,7 @@ async def signin(req: Request, response: Response, payload: UserSigninInput):
                 "password_salt",
                 "home_page",
                 "layout_theme",
+                "lang_id",
                 "is_admin",
                 "active",
                 "role_ids",
@@ -199,6 +205,7 @@ async def signin(req: Request, response: Response, payload: UserSigninInput):
             fields_nested={
                 "role_ids": {"fields": ["id", "code"]},
                 "team_ids": {"fields": ["id"]},
+                "lang_id": {"fields": ["id", "code"]},
             },
         )
         # Архивный (active=False) для входа не существует: тот же ответ,
@@ -264,6 +271,9 @@ async def signin(req: Request, response: Response, payload: UserSigninInput):
             path="/",
         )
         result = session.json(exclude={"cookie_token"}, mode=JsonMode.FORM)
+        result["user_id"]["lang_code"] = (
+            user_id.lang_id.code if user_id.lang_id else "en"
+        ) or "en"
 
         # Активное «Рабочее место» → фронту: {id, name, app_keys}. app_keys —
         # ui_menu_name приложений РМ (= ключи групп меню на фронте), собранные

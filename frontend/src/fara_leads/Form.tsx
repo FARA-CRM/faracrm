@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { Form } from '@/components/Form/Form';
 import { Field } from '@/components/List/Field';
 import { ViewFormProps } from '@/route/type';
@@ -29,6 +30,7 @@ import { CreateSaleButton } from './CreateSaleButton';
  * остальное — во вкладках (FormTabs).
  */
 export function ViewFormLeads(props: ViewFormProps) {
+  const { t } = useTranslation('leads');
   return (
     <Form<LeadRecord>
       model="leads"
@@ -40,20 +42,20 @@ export function ViewFormLeads(props: ViewFormProps) {
         </>
       }>
       {/* Основная информация */}
-      <FormSection title="Основная информация" icon={<IconUser size={18} />}>
+      <FormSection title={t('form.main')} icon={<IconUser size={18} />}>
         <FormRow cols={2}>
-          <Field name="name" label="Название" />
-          <Field name="type" label="Тип" />
+          <Field name="name" label={t('form.name')} />
+          <Field name="type" label={t('leads.type')} />
         </FormRow>
         <FormRow cols={2}>
-          <Field name="partner_id" label="Партнёр" quickCreate />
+          <Field name="partner_id" label={t('leads.partner_id')} quickCreate />
           {/* Контакты партнёра: parentField="partner_id" — владелец берётся
               из partner_id лида; фильтр контактов (partner_id) — из метаданных
               One2many. Здесь же иконка перехода в чат с партнёром. */}
           {/* <Field
             name="contact_ids"
             widget="contacts"
-            label="Контакты"
+            label={t('leads.contact_ids')}
             parentField="partner_id">
             <Field name="contact_type_id" />
             <Field name="name" />
@@ -61,7 +63,7 @@ export function ViewFormLeads(props: ViewFormProps) {
           </Field> */}
           <FieldContacts
             name="contact_ids"
-            label="Контакты"
+            label={t('leads.contact_ids')}
             parentField="partner_id"
             parentModel="partners"
           />
@@ -70,10 +72,10 @@ export function ViewFormLeads(props: ViewFormProps) {
           {/* Воронка — свой набор стадий и свой канбан. Смена воронки на
               бэкенде переводит лид на первую стадию новой воронки (см.
               funnel_mixin.py); стадии в списке — только этой воронки. */}
-          <Field name="funnel_id" label="Воронка" quickCreate required />
+          <Field name="funnel_id" label={t('leads.funnel_id')} quickCreate required />
           <Field
             name="stage_id"
-            label="Стадия"
+            label={t('leads.stage_id')}
             filter={(values: Record<string, any>) => {
               const funnel = values.funnel_id;
               const funnelId =
@@ -81,11 +83,11 @@ export function ViewFormLeads(props: ViewFormProps) {
               return funnelId ? [['funnel_id', '=', funnelId]] : [];
             }}
           />
-          <Field name="user_id" label="Ответственный" />
+          <Field name="user_id" label={t('leads.user_id')} />
         </FormRow>
 
         <FormRow cols={2}>
-          <Field name="progress" label="Прогресс" widget="progress" />
+          <Field name="progress" label={t('leads.progress')} widget="progress" />
         </FormRow>
       </FormSection>
 
@@ -93,19 +95,19 @@ export function ViewFormLeads(props: ViewFormProps) {
       <FormTabs defaultTab="info">
         <FormTab
           name="info"
-          label="Доп. информация"
+          label={t('form.details')}
           icon={<IconBuilding size={16} />}>
           <FormSection>
             <FormRow cols={2}>
-              <Field name="company_id" label="Компания" />
-              <Field name="website" label="Вебсайт" widget="charUrl" />
+              <Field name="company_id" label={t('leads.company_id')} />
+              <Field name="website" label={t('leads.website')} widget="charUrl" />
             </FormRow>
-            <Field name="active" label="Активен" />
+            <Field name="active" label={t('leads.active')} />
           </FormSection>
         </FormTab>
 
-        <FormTab name="notes" label="Заметки" icon={<IconTag size={16} />}>
-          <Field name="notes" label="Заметки" />
+        <FormTab name="notes" label={t('leads.notes')} icon={<IconTag size={16} />}>
+          <Field name="notes" label={t('leads.notes')} />
         </FormTab>
       </FormTabs>
     </Form>
@@ -116,17 +118,18 @@ export function ViewFormLeads(props: ViewFormProps) {
  * Форма команды CRM
  */
 export function ViewFormTeamCrm(props: ViewFormProps) {
+  const { t } = useTranslation('leads');
   return (
     <Form<TeamCrmRecord> model="team_crm" {...props}>
-      <FormSection title="Команда CRM" icon={<IconBuilding size={18} />}>
+      <FormSection title={t('form.crmTeam')} icon={<IconBuilding size={18} />}>
         <FormRow cols={2}>
-          <Field name="name" label="Название" />
+          <Field name="name" label={t('form.name')} />
         </FormRow>
       </FormSection>
       {/* Участники команды. team_crm.update(user_ids) инвалидирует их сессии
           (publish_roles_changed) → пересчёт {{team_ids}} для доступа к чатам. */}
-      <FormSection title="Пользователи" icon={<IconUser size={18} />}>
-        <Field name="user_ids" showSelect label="Пользователи">
+      <FormSection title={t('team_crm.user_ids')} icon={<IconUser size={18} />}>
+        <Field name="user_ids" showSelect label={t('team_crm.user_ids')}>
           <Field name="id" />
           <Field name="name" />
           <Field name="login" />
@@ -140,37 +143,38 @@ export function ViewFormTeamCrm(props: ViewFormProps) {
  * Форма стадии лида
  */
 export function ViewFormLeadStage(props: ViewFormProps) {
+  const { t } = useTranslation('leads');
   return (
     <Form<LeadStageRecord> model="lead_stage" {...props}>
-      <FormSection title="Стадия" icon={<IconProgress size={18} />}>
+      <FormSection title={t('leads.stage_id')} icon={<IconProgress size={18} />}>
         <FormRow cols={2}>
-          <Field name="name" label="Название" />
-          <Field name="sequence" label="Последовательность" />
+          <Field name="name" label={t('form.name')} />
+          <Field name="sequence" label={t('lead_stage.sequence')} />
         </FormRow>
 
         <FormRow cols={2}>
           {/* Воронка стадии: канбан выбранной воронки показывает только её
               стадии. Без воронки стадия не попадёт ни в одну доску. */}
-          <Field name="funnel_id" label="Воронка" quickCreate required />
+          <Field name="funnel_id" label={t('leads.funnel_id')} quickCreate required />
         </FormRow>
 
         <FormRow cols={2}>
-          <Field name="progress_auto" label="Проставлять прогресс лидам" />
+          <Field name="progress_auto" label={t('form.leadProgress')} />
           <Field
             name="progress"
-            label="Прогресс по умолчанию"
+            label={t('lead_stage.progress')}
             widget="progress"
             enabledBy="progress_auto"
           />
         </FormRow>
       </FormSection>
 
-      <FormSection title="Настройки" icon={<IconPalette size={18} />}>
+      <FormSection title={t('form.settings')} icon={<IconPalette size={18} />}>
         <FormRow cols={2}>
-          <Field name="color" label="Цвет" widget="color" />
-          <Field name="fold" label="Свёрнута в канбане" />
+          <Field name="color" label={t('lead_stage.color')} widget="color" />
+          <Field name="fold" label={t('form.foldedInKanban')} />
         </FormRow>
-        <Field name="active" label="Активна" />
+        <Field name="active" label={t('lead_funnel.active')} />
       </FormSection>
     </Form>
   );

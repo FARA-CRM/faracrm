@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useEffect, useState, type ReactNode } from 'react';
 import {
   Paper,
@@ -89,6 +90,7 @@ function TotalRow({
 // children объявляются в форме (<Field name="amount_*">) только ради
 // выборки полей с сервера и здесь намеренно НЕ рендерятся.
 export function SalesTotalsSummary(_props: { children?: ReactNode }) {
+  const { t } = useTranslation('sales');
   const form = useFormContext();
   const values = form.getValues();
 
@@ -116,13 +118,13 @@ export function SalesTotalsSummary(_props: { children?: ReactNode }) {
   return (
     <Paper withBorder p="sm" radius="md">
       <Stack gap={6}>
-        <TotalRow label="Сумма без налога" value={money(undiscounted)} />
-        <TotalRow label="Налог" value={money(tax)} />
+        <TotalRow label={t('sales.amount_untaxed')} value={money(undiscounted)} />
+        <TotalRow label={t('sale_line.tax_id')} value={money(tax)} />
         <Divider my={4} />
 
         {/* Итого до скидки: перечёркнут когда есть скидка */}
         <TotalRow
-          label="Итого"
+          label={t('sales.amount_total')}
           value={money(totalBeforeDiscount)}
           bold={!hasDiscount}
           strike={hasDiscount}
@@ -131,14 +133,14 @@ export function SalesTotalsSummary(_props: { children?: ReactNode }) {
 
         {/* Скидка: серая когда 0 */}
         <TotalRow
-          label={`Скидка ${percent(discountMoney, undiscounted)}%`}
+          label={t('form.discountPercent', { percent: percent(discountMoney, undiscounted) })}
           value={`− ${money(discountMoney)}`}
           dimmed={!hasDiscount}
         />
 
         {/* Итого со скидкой: основной тотал когда есть скидка */}
         <TotalRow
-          label="Итого со скидкой"
+          label={t('form.discountedTotal')}
           value={money(total)}
           bold={hasDiscount}
           dimmed={!hasDiscount}
@@ -155,7 +157,7 @@ export function SalesTotalsSummary(_props: { children?: ReactNode }) {
             style={{ borderRadius: 2 }}
           />
           <Text size="sm" c="dimmed">
-            Оплачено / Аванс
+            {t('sales.amount_paid')}
           </Text>
         </Group>
         <NumberInput
