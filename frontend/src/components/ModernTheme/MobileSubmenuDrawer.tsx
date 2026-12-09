@@ -6,7 +6,7 @@ import {
   Stack,
   Box,
 } from '@mantine/core';
-import { IconMenu2 } from '@tabler/icons-react';
+import { IconChevronDown } from '@tabler/icons-react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
@@ -53,7 +53,7 @@ export function MobileSubmenuDrawer({ activeGroup }: MobileSubmenuDrawerProps) {
         className={classes.button}
         onClick={() => setOpened(true)}
         aria-label="Open submenu">
-        <IconMenu2 size={22} />
+        <IconChevronDown size={22} />
       </UnstyledButton>
 
       <Drawer
