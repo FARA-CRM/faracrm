@@ -343,4 +343,3 @@ function MorozOrderPanel() {
 }
 
 registerExtension('sales', MorozOrderPanel, 'before:FormTab:lines', ['amount_total']);
-
