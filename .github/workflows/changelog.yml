@@ -1,0 +1,58 @@
+name: Changelog
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited, ready_for_review]
+permissions:
+  contents: read
+jobs:
+  changelog:
+    name: Check PR changelog
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check Unreleased entry or skip reason
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+          from collections import Counter
+
+          def git(*args):
+              return subprocess.check_output(["git", *args], encoding="utf-8")
+
+          def entries(revision):
+              if not git("ls-tree", revision, "--", "CHANGELOG.md"):
+                  return Counter()
+              content = git("show", f"{revision}:CHANGELOG.md")
+              section = re.search(r"^## \[Unreleased\][ \t]*$\n(.*?)(?=^## |\Z)", content, re.M | re.S)
+              if not section:
+                  return Counter()
+              categories = re.split(r"^### ([^\n]+)\n", section[1], flags=re.M)
+              allowed = {"Added", "Changed", "Deprecated", "Removed", "Fixed", "Security"}
+              return Counter(
+                  " ".join(entry.split())
+                  for category, block in zip(categories[1::2], categories[2::2])
+                  if category.strip() in allowed
+                  for entry in re.findall(r"^[-*+][ \t]+(\S[^\n]*)", block, re.M)
+              )
+
+          with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as event:
+              pr = json.load(event)["pull_request"]
+          head = pr["head"]["sha"]
+          base = git("merge-base", pr["base"]["sha"], head).strip()
+          body = re.sub(r"<!--.*?-->", "", pr.get("body") or "", flags=re.S)
+          if entries(head) - entries(base):
+              print("New Unreleased entry found.")
+          elif re.search(r"^Changelog-skip:[ \t]*\S", body, re.M):
+              print("Skip reason provided. Review its applicability in the PR.")
+          else:
+              raise SystemExit(
+                  "Add a bullet under an Unreleased category in CHANGELOG.md "
+                  "or add 'Changelog-skip: <reason>' on its own line in the PR description."
+              )
+          PY
