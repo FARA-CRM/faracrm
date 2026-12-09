@@ -33,10 +33,12 @@ import { getExtensionFields, ExtensionsContext } from '@/shared/extensions';
 import { useModelExtensions } from '@/shared/extensions/useModelExtensions';
 import { FormPanelSide, PanelType } from './Panels';
 import { FormWrap } from './FormWrap';
+import { useTrackUnsavedForm } from './unsavedForms';
 import { useFormFieldProviders, withRequired } from './formFieldProviders';
 
 export const Form = <RecordType extends FaraRecord>({
   model,
+  embeddedRecordId,
   isCreateForm,
   parentFieldName,
   parentForm,
@@ -50,6 +52,7 @@ export const Form = <RecordType extends FaraRecord>({
   actions,
 }: {
   model: string;
+  embeddedRecordId?: string;
   isCreateForm?: boolean;
   parentFieldName?: string;
   parentForm?: UseFormReturnType<FaraRecord>;
@@ -68,9 +71,10 @@ export const Form = <RecordType extends FaraRecord>({
     Record<string, GetFormField>
   >({});
   const [childrenNew, setChildrenNew] = useState<React.ReactNode[]>([]);
-  const { id } = useParams<{ id: string }>();
-  isCreateForm =
-    isCreateForm || id === undefined || pathname.includes('/create');
+  const { id: routeId } = useParams<{ id: string }>();
+  const id = embeddedRecordId ?? routeId;
+  const embedded = embeddedRecordId !== undefined;
+  isCreateForm = !!isCreateForm || (!embedded && (id === undefined || pathname.includes('/create')));
   // здесь проверить условие one2many и many2many
   // для добавления вложенных полей
   // форма отправляет список полей в запросе
@@ -175,6 +179,8 @@ export const Form = <RecordType extends FaraRecord>({
     // }),
   });
 
+  useTrackUnsavedForm(model, embedded, form.isDirty);
+
   // Onchange хук - обрабатывает изменения полей с @onchange декоратором
   const { handleFieldChange, onchangeFields } = useOnchange(
     model,
@@ -184,7 +190,7 @@ export const Form = <RecordType extends FaraRecord>({
 
   // Panel state (активности / сообщения / вложения)
   const [activePanel, setActivePanel] = useState<PanelType>(null);
-  const showPanels = !isCreateForm && id && !modalClose && !parentForm;
+  const showPanels = !embedded && !isCreateForm && id && !modalClose && !parentForm;
 
   const handleTogglePanel = useCallback((panel: PanelType) => {
     setActivePanel(prev => (prev === panel ? null : panel));
@@ -241,6 +247,7 @@ export const Form = <RecordType extends FaraRecord>({
   const formFieldsContextValue = useMemo(
     () => ({
       model,
+      embeddedRecordId,
       fields: fieldsServer,
       labels,
       setFields: setFieldsServer,
@@ -250,6 +257,7 @@ export const Form = <RecordType extends FaraRecord>({
     }),
     [
       model,
+      embeddedRecordId,
       fieldsServer,
       labels,
       setFieldsServer,
@@ -277,6 +285,7 @@ export const Form = <RecordType extends FaraRecord>({
                 <Toolbar
                   model={model}
                   id={id}
+                  embedded={embedded}
                   isCreateForm={isCreateForm}
                   // fieldsClient={fieldsClient}
                   relatedFieldO2M={relatedFieldO2M}

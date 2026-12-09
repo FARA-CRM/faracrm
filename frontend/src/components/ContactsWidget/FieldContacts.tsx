@@ -1,3 +1,4 @@
+import { useFormRecordId } from '@/components/Form/FormContext';
 import { useContext, useEffect, useState } from 'react';
 import { InputBase, Text, Group } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
@@ -11,7 +12,6 @@ import { FieldWrapper } from '@/components/Form/Fields/FieldWrapper';
 import { LabelPosition } from '@/components/Form/FormSettingsContext';
 import { ContactsWidget } from './ContactsWidget';
 import { Contact, ContactType } from './types';
-import { useParams } from 'react-router-dom';
 import {
   useCreateMutation,
   useDeleteBulkMutation,
@@ -82,7 +82,7 @@ export function FieldContacts({
   const form = useFormContext();
   const { t } = useTranslation('common');
   const { fields: fieldsServer, isCreateForm } = useContext(FormFieldsContext);
-  const { id } = useParams<{ id: string }>();
+  const id = useFormRecordId();
   const [deleteBulk] = useDeleteBulkMutation();
   const [create] = useCreateMutation();
   const [update] = useUpdateMutation();
