@@ -14,6 +14,17 @@ export interface ModelConfig {
 }
 
 export const modelsConfig: Record<string, ModelConfig> = {
+  video_generation: {
+    menu: MenuGroups.video_generation,
+    list: () => import('@/fara_video_generation/History').then(m => ({ default: m.HistoryList })),
+    form: () => import('@/fara_video_generation/History').then(m => ({ default: m.HistoryForm })),
+  },
+  video_minimax_settings: {
+    list: () => import('@/fara_video_minimax/List'),
+  },
+  video_kling_settings: {
+    list: () => import('@/fara_video_kling/List'),
+  },
   // === Stock ===
   products: {
     menu: MenuGroups.stock,

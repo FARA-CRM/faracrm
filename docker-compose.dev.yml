@@ -130,6 +130,7 @@ services:
     # env_file:
     #   - .env
     environment:
+      FARA_VIDEO_ENCRYPTION_KEY: ${FARA_VIDEO_ENCRYPTION_KEY:-}
       # DB config (env_nested_delimiter="__")
 
       DOTORM_DATABASES_POSTGRES__FARA__HOST: postgres

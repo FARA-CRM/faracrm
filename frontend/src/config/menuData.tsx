@@ -49,6 +49,22 @@ export {
 
 const menuTree: GroupConfig[] = [
   {
+    group: 'video_generation',
+    submenus: [
+      {
+        id: 'neurocreator_new_video',
+        to: '/neurocreator',
+        label: 'Создать видео',
+        labelKey: 'video_generation:createVideo',
+        visibleForRoles: ['system_admin', 'video_generation_operator'],
+      },
+      {
+        model: 'video_generation',
+        visibleForRoles: ['system_admin', 'video_generation_viewer', 'video_generation_operator'],
+      },
+    ],
+  },
+  {
     group: 'communication',
     submenus: [
       // Разделы и фильтры чатов — квадраты сайдбара и чипы над списком.

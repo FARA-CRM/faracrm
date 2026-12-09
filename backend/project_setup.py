@@ -291,6 +291,10 @@ from backend.base.crm.attachments_google.app import AttachmentsGoogleApp
 from backend.base.crm.attachments_yandex.app import AttachmentsYandexApp
 from backend.base.crm.attachments_git.app import AttachmentsGitApp
 from backend.base.crm.leads.app import LeadsApp
+from backend.base.crm.video_generation.app import VideoGenerationApp
+from backend.base.crm.video_generation.models import VideoGeneration
+from backend.base.crm.video_kling.app import KlingSettings, VideoKlingApp
+from backend.base.crm.video_minimax.app import MiniMaxSettings, VideoMiniMaxApp
 from backend.base.crm.partners.app import PartnersApp
 from backend.base.crm.sales.app import SalesApp
 from backend.base.crm.products.app import ProductsApp
@@ -401,6 +405,9 @@ class Models(ModelsCore, ExtensibleMixin):
     category = Category
     product = Product
     lead = Lead
+    video_generation = VideoGeneration
+    video_minimax_settings = MiniMaxSettings
+    video_kling_settings = KlingSettings
     lead_funnel = LeadFunnel
     lead_stage = LeadStage
     # chat
@@ -462,6 +469,9 @@ class Apps(AppsCore):
     attachments_yandex = AttachmentsYandexApp()
     attachments_git = AttachmentsGitApp()
     leads = LeadsApp()
+    video_generation = VideoGenerationApp()
+    video_minimax = VideoMiniMaxApp()
+    video_kling = VideoKlingApp()
     partners = PartnersApp()
     sales = SalesApp()
     products = ProductsApp()

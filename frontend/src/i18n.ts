@@ -8,6 +8,8 @@ import 'dayjs/locale/en';
 // ============ Глобальные переводы ============
 import enCommon from './locales/en/common.json';
 import ruCommon from './locales/ru/common.json';
+import ruVideoGeneration from './fara_video_generation/locales/ru.json';
+import enVideoGeneration from './fara_video_generation/locales/en.json';
 
 // ============ Модульные переводы ============
 // fara_users
@@ -132,6 +134,7 @@ const resources = {
     partners: enPartners,
     sales: enSales,
     leads: enLeads,
+    video_generation: enVideoGeneration,
     company: enCompany,
     chat: enChat,
     cron: enCron,
@@ -162,6 +165,7 @@ const resources = {
     partners: ruPartners,
     sales: ruSales,
     leads: ruLeads,
+    video_generation: ruVideoGeneration,
     company: ruCompany,
     chat: ruChat,
     cron: ruCron,

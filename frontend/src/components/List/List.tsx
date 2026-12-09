@@ -73,6 +73,7 @@ interface ListProps<RecordType extends FaraRecord>
   onRefetch?: (refetch: () => void) => void;
   /** Показывать ли массовые действия в тулбаре (по умолчанию выключено). */
   massActions?: boolean;
+  readOnly?: boolean;
 }
 
 export const List = <RecordType extends FaraRecord>({
@@ -81,6 +82,7 @@ export const List = <RecordType extends FaraRecord>({
   rowClassName,
   onRefetch,
   massActions = true,
+  readOnly = false,
   ...props
 }: ListProps<RecordType>) => {
   const navigate = useNavigate();
@@ -499,6 +501,7 @@ export const List = <RecordType extends FaraRecord>({
         model={props.model}
         fields={data.fields}
         massActions={massActions}
+        readOnly={readOnly}
         extraActions={toolbarActions}
         onClearSelection={() => setSelectedRecords([])}
         onExportSelected={
@@ -547,8 +550,8 @@ export const List = <RecordType extends FaraRecord>({
         // columns={columns}
         columns={effectiveColumns}
         storeColumnsKey={props.model}
-        selectedRecords={selectedRecords}
-        onSelectedRecordsChange={setSelectedRecords}
+        selectedRecords={readOnly ? undefined : selectedRecords}
+        onSelectedRecordsChange={readOnly ? undefined : setSelectedRecords}
         onRowClick={({
           record,
           index,
