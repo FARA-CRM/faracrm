@@ -40,7 +40,7 @@ import { Toolbar } from './Toolbar';
 import { ColumnsMenu } from './ColumnsMenu';
 import { ListMenu } from './ListMenu';
 import { useColumnConfig } from './useColumnConfig';
-import { useHeaderSlot } from '@/components/ViewWrapper/HeaderSlotContext';
+import { useHeaderSlot, useHeaderToolbar } from '@/components/ViewWrapper/HeaderSlotContext';
 import {
   loadViewState,
   saveViewState,
@@ -239,7 +239,8 @@ export const List = <RecordType extends FaraRecord>({
   // Слот в шапке ViewWrapper: если он есть — меню «⋮» (колонки, Excel)
   // рендерим туда (портал), а не в тулбар списка. Вне ViewWrapper слота нет
   // (null) — тогда фолбэк в собственный тулбар (см. columnsControl ниже).
-  const headerSlot = useHeaderSlot();
+  const headerSlot = useHeaderSlot(props.model);
+  const toolbarInHeader = useHeaderToolbar(props.model);
 
   // Записать выбор колонок при размонтировании, если меню закрыть не успели
   // (навигация с открытым поповером). Guard по dirty — внутри хука.
@@ -493,7 +494,7 @@ export const List = <RecordType extends FaraRecord>({
 
   return (
     <>
-      {headerSlot && createPortal(headerControls, headerSlot)}
+      {headerSlot && !toolbarInHeader && createPortal(headerControls, headerSlot)}
       <Toolbar
         selectedRecords={selectedRecords}
         model={props.model}
@@ -504,7 +505,8 @@ export const List = <RecordType extends FaraRecord>({
         onExportSelected={
           excelEnabled ? () => setExcelModal('selected') : undefined
         }
-        columnsControl={headerSlot ? undefined : headerControls}
+        columnsControl={!headerSlot || toolbarInHeader ? headerControls : undefined}
+        headerTarget={toolbarInHeader ? headerSlot : null}
       />
       {excelEnabled && (
         <>
