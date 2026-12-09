@@ -1,4 +1,28 @@
 {
+  "payments": {
+    "title": "Payments",
+    "saveOrder": "Save the order before adding a payment.",
+    "loadError": "Could not load payments.",
+    "paid": "Received",
+    "total": "Order total",
+    "actionError": "Payment action failed. Check the settings and the order payments.",
+    "link": "Create YooKassa link",
+    "upload": "Upload SBP QR",
+    "open": "Open",
+    "copy": "Copy link",
+    "copied": "Copied",
+    "confirm": "Confirm payment",
+    "checkBank": "Confirm that {{amount}} was received according to your bank statement.",
+    "states": {
+      "new": "Awaiting payment",
+      "paid": "Paid",
+      "failed": "Closed"
+    },
+    "providers": {
+      "sbp": "SBP",
+      "yookassa": "YooKassa"
+    }
+  },
   "menu": {
     "title": "Sales",
     "sales": "Sales",

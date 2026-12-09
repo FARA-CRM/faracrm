@@ -14,6 +14,8 @@ import {
   FormTabs,
   FormTab,
 } from '@/components/Form/Layout';
+import { useAppInstalled } from '@/hooks/useInstalledApps';
+import './OrderPaymentsTab';
 import { SalesTotalsSummary } from './TotalsSummary';
 import {
   IconShoppingCart,
@@ -34,6 +36,7 @@ import { useTranslation } from 'react-i18next';
  */
 export function ViewFormSales(props: ViewFormProps) {
   const { t } = useTranslation('sales');
+  const paymentsInstalled = useAppInstalled('payment_sales');
 
   // Кнопка «Печать» — у тулбара формы, отдельно подключать не нужно
   return (
@@ -79,6 +82,13 @@ export function ViewFormSales(props: ViewFormProps) {
 
       {/* Вкладки */}
       <FormTabs defaultTab="lines">
+        {paymentsInstalled && (
+          <FormTab
+            name="payments"
+            label={t('payments.title')}
+            icon={<IconCurrencyDollar size={16} />}
+          />
+        )}
         <FormTab
           name="lines"
           label="Позиции заказа"

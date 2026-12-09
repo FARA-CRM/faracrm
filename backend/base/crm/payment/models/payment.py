@@ -74,6 +74,9 @@ class Payment(AuditMixin, DotModel):
     res_model: str | None = Char(max_length=64)
     res_id: int | None = Integer()
     paid_at: datetime | None = Datetime()
+    request_key: str | None = Char(
+        max_length=64, index=True, role_read="system_admin"
+    )
 
     @classmethod
     async def create_for(
@@ -86,6 +89,7 @@ class Payment(AuditMixin, DotModel):
         res_model: str,
         res_id: int,
         return_url: str,
+        provider_type: str | None = None,
     ) -> Self:
         """Создать платёж у первого подключённого провайдера."""
         providers = list_providers()
@@ -97,7 +101,8 @@ class Payment(AuditMixin, DotModel):
                     "status_code": 400,
                 }
             )
-        provider_type = providers[0]
+        provider_type = provider_type or providers[0]
+        provider = get_provider(provider_type)
 
         percent = await env.models.system_settings.get_value(
             COMMISSION_SETTING, 10
@@ -119,9 +124,9 @@ class Payment(AuditMixin, DotModel):
         )
         await cls.create(payload=payment)
 
-        external_id, payment_url = await get_provider(
-            provider_type
-        ).create_payment(payment, return_url)
+        external_id, payment_url = await provider.create_payment(
+            payment, return_url
+        )
         await payment.update(
             cls(external_id=external_id, payment_url=payment_url)
         )
