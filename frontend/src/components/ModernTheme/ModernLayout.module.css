@@ -79,3 +79,17 @@
     }
   }
 }
+
+.resizeHandle {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 7px;
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 1;
+}
+
+.resizeHandle:hover,
+.resizeHandle:focus-visible {
+  background: var(--mantine-color-default-border);
+}
