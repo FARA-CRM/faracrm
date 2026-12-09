@@ -15,9 +15,6 @@ import {
   IconChevronRight,
   IconLogout,
   IconUser,
-  IconLayout,
-  IconLayoutSidebar,
-  IconLayoutNavbar,
   IconBell,
   IconBellOff,
   IconVolume,
@@ -30,11 +27,12 @@ import {
 import { useDispatch, useSelector } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import { confirmUnsavedForms } from '@/components/Form/unsavedForms';
 import { useDisclosure, useMediaQuery } from '@mantine/hooks';
 import { useLocation } from 'react-router-dom';
 import { DocsDrawer } from '@/components/Docs/DocsDrawer';
 import { resolveDocKey } from '@/components/Docs/docsIndex';
-import { logOut, storeSession, selectCurrentSession, setSessionLanguage } from '@/slices/authSlice';
+import { logOut, selectCurrentSession, setSessionLanguage } from '@/slices/authSlice';
 import { authApi, useLogoutMutation } from '@/services/auth/auth';
 import { attachmentPreviewUrl } from '@/utils/attachmentUrls';
 import {
@@ -76,12 +74,7 @@ function UserMenu() {
 
   const { data: publicConfig } = useGetPublicConfigQuery();
 
-  // Тема layout
   const { layoutTheme, setLayoutTheme } = useLayoutTheme();
-  // ВРЕМЕННО: классическая тема (ProtectedLayout) скрыта у всех — Layout.tsx
-  // рендерит только modern, поэтому переключатель темы прячем (иначе «мёртвая»
-  // кнопка). Возврат: true + вернуть ветку classic в Layout.tsx.
-  const SHOW_LAYOUT_THEME_SWITCHER = false;
 
   const { data: userData } = useReadQuery(
     {
@@ -189,36 +182,6 @@ function UserMenu() {
     }
   };
 
-  const handleLayoutThemeChange = async (theme: 'classic' | 'modern') => {
-    // Сначала сохраняем в БД, потом переключаем UI.
-    // При смене темы layout перемонтируется → async код прервётся,
-    // поэтому updateUser должен завершиться ДО setLayoutTheme.
-    if (session?.user_id?.id) {
-      try {
-        await updateUser({
-          model: 'users',
-          id: session.user_id.id,
-          values: { layout_theme: theme },
-        });
-      } catch (e) {
-        // БД не обновилась — не переключаем тему
-        return;
-      }
-    }
-    // Обновляем session в redux + localStorage чтобы F5 сразу показал правильную тему
-    if (session) {
-      dispatch(
-        storeSession({
-          session: {
-            ...session,
-            user_id: { ...session.user_id, layout_theme: theme },
-          },
-        }),
-      );
-    }
-    setLayoutTheme(theme);
-  };
-
   const notificationPopup = user?.notification_popup ?? true;
   const notificationSound = user?.notification_sound ?? true;
 
@@ -277,7 +240,7 @@ function UserMenu() {
       withinPortal
       shadow="md">
       <Menu.Target>
-        <UnstyledButton className={classes.user}>
+        <UnstyledButton className={classes.user} aria-label={t('common:accountMenu')}>
           <Group gap={7}>
             <Avatar
               src={avatarSrc}
@@ -352,63 +315,14 @@ function UserMenu() {
           </Menu.Dropdown>
         </Menu>
 
-        {/* Тема интерфейса — подменю. ВРЕМЕННО СКРЫТО (см. флаг выше). */}
-        {SHOW_LAYOUT_THEME_SWITCHER && (
-          <Menu
-            trigger={subMenuTrigger}
-            position="left-start"
-            offset={2}
-            withinPortal
-            shadow="md">
-            <Menu.Target>
-              <Box>
-                <Menu.Item
-                  leftSection={
-                    <IconLayout
-                      style={{ width: 16, height: 16 }}
-                      stroke={1.5}
-                    />
-                  }
-                  rightSection={
-                    <IconChevronRight
-                      style={{ width: 14, height: 14 }}
-                      stroke={1.5}
-                    />
-                  }>
-                  {t('common:layoutTheme', 'Тема интерфейса')}
-                </Menu.Item>
-              </Box>
-            </Menu.Target>
-            <Menu.Dropdown>
-              <Menu.Item
-                leftSection={
-                  <IconLayoutSidebar
-                    style={{ width: 16, height: 16 }}
-                    stroke={1.5}
-                  />
-                }
-                onClick={() => handleLayoutThemeChange('classic')}
-                className={
-                  layoutTheme === 'classic' ? classes.activeItem : undefined
-                }>
-                {t('common:themeClassic', 'Классическая')}
-              </Menu.Item>
-              <Menu.Item
-                leftSection={
-                  <IconLayoutNavbar
-                    style={{ width: 16, height: 16 }}
-                    stroke={1.5}
-                  />
-                }
-                onClick={() => handleLayoutThemeChange('modern')}
-                className={
-                  layoutTheme === 'modern' ? classes.activeItem : undefined
-                }>
-                {t('common:themeModern', 'Современная')}
-              </Menu.Item>
-            </Menu.Dropdown>
-          </Menu>
-        )}
+        <Menu.CheckboxItem checked={layoutTheme === 'workspace'} closeMenuOnClick
+          onChange={enabled => {
+            if (confirmUnsavedForms(t('common:discardUnsavedForms'))) {
+              setLayoutTheme(enabled ? 'workspace' : 'modern');
+            }
+          }}>
+          {t('common:designWorkspace')}
+        </Menu.CheckboxItem>
 
         {/* Уведомления - подменю */}
         <Menu

@@ -1,3 +1,5 @@
+import { useWorkspaceLayout } from '@/components/ModernTheme/ThemeContext';
+import { workspacePath } from '@/fara_workspace/paths';
 import { type ReactNode, lazy, Suspense, useDeferredValue } from 'react';
 import { Model } from './RouteModel';
 import { Fara } from './Fara';
@@ -5,6 +7,7 @@ import {
   Routes,
   Route,
   Navigate,
+  matchPath,
   useLocation,
   useNavigationType,
 } from 'react-router-dom';
@@ -18,6 +21,7 @@ import type { RootState } from '@/store/store';
 // Ленивая загрузка кастомных страниц. React.lazy → компонент suspend-ится на
 // загрузке чанка, поэтому единственный <Suspense> в FaraRouters может удержать
 // старый экран на переходе (см. комментарий у FaraRouters).
+const Workspace = lazy(() => import('@/fara_workspace/Workspace'));
 const ChatBotsPage = lazy(() => import('@/fara_chat/components/ChatBotsPage'));
 const ChatPageComponent = lazy(() => import('@/fara_chat/components/ChatPage'));
 const TurnSettingsPageComponent = lazy(
@@ -156,10 +160,20 @@ const HomeRedirect = () => {
 // поймали бы suspend локально (показали бы свой спиннер) и удержания старого
 // экрана не случилось бы. Kanban/Gantt внутри ViewWrapper свой <Suspense>
 // сохраняют — это переключение ВИДА, а не навигация.
-const FaraRouters = ({ dashboard }: { dashboard?: ReactNode }) => {
+const FaraRouters = ({ dashboard, workspaceEnabled = false, workspaceModels = [] }: {
+  dashboard?: ReactNode;
+  workspaceEnabled?: boolean;
+  workspaceModels?: string[];
+}) => {
   const location = useLocation();
   const deferredLocation = useDeferredValue(location);
-  const isStale = location !== deferredLocation;
+  const workspaceLayout = useWorkspaceLayout();
+  // У заказа свой индикатор загрузки. Удержание списка оставляет его
+  // встроенную форму на экране после перехода на полный маршрут.
+  const orderRoute = matchPath('/sales/:id/*', location.pathname);
+  const showOrder = workspaceLayout && /^\d+$/.test(orderRoute?.params.id ?? '');
+  const activeLocation = showOrder ? location : deferredLocation;
+  const isStale = location !== activeLocation;
 
   // Тип навигации снимаем ЗДЕСЬ, снаружи <Routes location>: внутри него
   // react-router подменяет LocationContext и useNavigationType() всегда
@@ -178,7 +192,7 @@ const FaraRouters = ({ dashboard }: { dashboard?: ReactNode }) => {
       }}>
       <NavigationTypeContext.Provider value={navigationType}>
         <Suspense fallback={<PageLoader />}>
-          <Routes location={deferredLocation}>
+          <Routes location={activeLocation}>
             {/* Домашняя страница пользователя */}
             <Route path="/" element={<HomeRedirect />} />
             <Route path="/dashboard" element={dashboard} />
@@ -186,6 +200,12 @@ const FaraRouters = ({ dashboard }: { dashboard?: ReactNode }) => {
             {/* Кастомные страницы */}
             <Route path="chat/*" element={<ChatPage />} />
             <Route path="chat-bots" element={<ChatBotsPage />} />
+            <Route path={workspacePath} element={workspaceEnabled
+              ? <Workspace availableModels={workspaceModels} />
+              : <Navigate to="/dashboard" replace />} />
+            {import.meta.env.DEV && new URLSearchParams(activeLocation.search).get('layout') === 'workspace' && (
+              <Route path="workspace" element={<Navigate to={workspacePath + activeLocation.search} replace />} />
+            )}
             <Route path="turn" element={<TurnSettingsPageComponent />} />
             <Route path="apps" element={<AppsPageComponent />} />
             <Route path="neurocreator" element={<Navigate to="/video_generation" replace />} />

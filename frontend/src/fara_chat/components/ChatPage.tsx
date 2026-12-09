@@ -1,5 +1,5 @@
-import { useState, useCallback, useEffect, useRef } from 'react';
-import { useMediaQuery } from '@mantine/hooks';
+import { useState, useCallback, useEffect, useRef, type CSSProperties } from 'react';
+import { useLocalStorage, useMediaQuery } from '@mantine/hooks';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   Box,
@@ -12,7 +12,7 @@ import {
   Tabs,
   Anchor,
 } from '@mantine/core';
-import { IconMessageCircle } from '@tabler/icons-react';
+import { IconGripVertical, IconMessageCircle } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
 import {
   Chat,
@@ -27,10 +27,12 @@ import {
   useGetChatConnectorsQuery,
   useSetChatDefaultConnectorMutation,
 } from '@/services/api/chat';
+import { useWorkspaceLayout } from '@/components/ModernTheme/ThemeContext';
 import { useHideLayoutHeader } from '@/shared/extensions/layoutHeader';
 import { useChatWebSocketContext } from '../context';
 import { useChatFilter } from '../hooks/useChatFilter';
 import { ChatList, getMessagePreview } from './ChatList';
+import { ChatSections } from './ChatSections';
 import { connectorIcon } from './connectorMeta';
 import { ChatHeader } from './ChatHeader';
 import { ChatMessages } from './ChatMessages';
@@ -54,24 +56,38 @@ interface ChatPageProps {
   token: string;
   currentUserId: number;
   currentUserName?: string;
+  embedded?: boolean;
+  onChatChange?: (chat: Chat | null) => void;
+  canSwitchChat?: () => boolean;
 }
 
 export function ChatPage({
   currentUserId,
   currentUserName,
+  embedded = false,
+  onChatChange,
+  canSwitchChat,
 }: ChatPageProps) {
   const { t } = useTranslation('chat');
+  const workspaceLayout = useWorkspaceLayout();
   const dispatch = useDispatch<AppDispatch>();
   const [selectedChat, setSelectedChat] = useState<Chat | null>(null);
   // Soft-delete: видимость удалённых сообщений в открытом чате.
   // Сбрасывается при переключении чата (см. useEffect ниже).
   const [showDeletedMessages, setShowDeletedMessages] = useState(false);
-  const isMobile = useMediaQuery('(max-width: 768px)');
+  const mobileViewport = useMediaQuery('(max-width: 768px)');
+  const [narrowPane, setNarrowPane] = useState(true);
+  const [listWidth, setListWidth] = useLocalStorage({
+    key: 'fara-workspace-chat-list-width',
+    defaultValue: 40,
+    getInitialValueInEffect: false,
+  });
+  const isMobile = embedded ? narrowPane : mobileViewport;
   // На мобильном: true = показываем сайдбар, false = показываем чат
   const [showSidebar, setShowSidebar] = useState(true);
   // Открытый чат на мобильном — во весь экран, без шапки приложения
   // (назад к списку — стрелка в шапке чата).
-  useHideLayoutHeader(!!isMobile && !showSidebar && !!selectedChat);
+  useHideLayoutHeader(!embedded && !!isMobile && !showSidebar && !!selectedChat);
   const [sourceTab, setSourceTab] = useState<{
     chatId: number;
     connectorId: number;
@@ -93,10 +109,24 @@ export function ChatPage({
   const skipMarkAsReadRef = useRef(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!embedded || !container) return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width > 0) setNarrowPane(entry.contentRect.width < 560);
+    });
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [embedded]);
+
   // Синхронизируем ref с state
   useEffect(() => {
     selectedChatRef.current = selectedChat;
   }, [selectedChat]);
+
+  useEffect(() => {
+    onChatChange?.(selectedChat);
+  }, [onChatChange, selectedChat]);
 
   // Сбрасываем просмотр удалённых при смене чата (защита от "забыл выключить")
   useEffect(() => {
@@ -111,7 +141,7 @@ export function ChatPage({
   // ловить ложные срабатывания при pinch-zoom на десктопе.
   useEffect(() => {
     const vv = window.visualViewport;
-    if (!vv || !isMobile) {
+    if (!vv || !mobileViewport) {
       containerRef.current?.style.setProperty('--keyboard-inset', '0px');
       return;
     }
@@ -132,13 +162,13 @@ export function ChatPage({
       vv.removeEventListener('resize', update);
       vv.removeEventListener('scroll', update);
     };
-  }, [isMobile]);
+  }, [mobileViewport]);
 
   // Фильтр списка — в URL (квадраты сайдбара и чипы, см. useChatFilter).
   // undefined-поля в ключ кэша RTK Query не попадают (сериализация JSON).
   const [searchParams, setSearchParams] = useSearchParams();
   const { filter } = useChatFilter();
-  const botId = Number(searchParams.get('bot')) || undefined;
+  const botId = embedded ? undefined : Number(searchParams.get('bot')) || undefined;
   const getChatsArgs: GetChatsArgs = { limit: 100, ...filter };
 
   const [markChatAsRead] = useMarkChatAsReadMutation();
@@ -156,7 +186,8 @@ export function ChatPage({
   // open в URL, список — по всем разделам; открыв чат, переходим в его
   // квадрат. Чат ищем в списке; нет там (список дальше первых 100 или из
   // кэша без только что созданного чата) — грузим сам чат.
-  const openChatId = Number(searchParams.get('open')) || null;
+  const [createdChatId, setCreatedChatId] = useState<number | null>(null);
+  const openChatId = embedded ? createdChatId : Number(searchParams.get('open')) || null;
   const listedChat = openChatId
     ? chatsData?.data.find(c => c.id === openChatId)
     : undefined;
@@ -169,25 +200,29 @@ export function ChatPage({
   useEffect(() => {
     if (!openChatId || !openChat) return;
     requestedContactTypeRef.current =
-      Number(searchParams.get('contact_type')) || null;
+      embedded ? null : Number(searchParams.get('contact_type')) || null;
     setSelectedChat(openChat);
     // Открыть могли из окна создания или настроек (бейдж «есть чат»).
     setNewChatModalOpen(false);
     setSettingsModalOpen(false);
     // На мобильном список и переписка — разные экраны: показываем чат.
-    if (isMobile) setShowSidebar(false);
+    if (embedded || isMobile) setShowSidebar(false);
+    if (embedded) {
+      setCreatedChatId(null);
+      return;
+    }
     setSearchParams(
       botId
         ? { bot: String(botId) }
         : { section: openChat.section ?? chatSection(openChat) },
       { replace: true },
     );
-  }, [openChatId, openChat, searchParams, botId]);
+  }, [openChatId, openChat, searchParams, botId, embedded]);
 
   // Значок контакта без чата: ?new_contact=<id контакта> — визард создания
   // с этим собеседником (подставляет сам NewChatModal); создаёт
   // пользователь кнопкой, параметр снимается при закрытии.
-  const newContactId = Number(searchParams.get('new_contact')) || null;
+  const newContactId = embedded ? null : Number(searchParams.get('new_contact')) || null;
   const handleNewChatClose = () => {
     setNewChatModalOpen(false);
     if (newContactId) setSearchParams({}, { replace: true });
@@ -309,12 +344,11 @@ export function ChatPage({
   }, [addMessageListener, handleWSMessage]);
 
   const handleSelectChat = async (chat: Chat) => {
+    if (chat.id !== selectedChat?.id && canSwitchChat && !canSwitchChat()) return;
     setSelectedChat(chat);
 
     // На мобильном — скрываем сайдбар и показываем чат
-    if (isMobile) {
-      setShowSidebar(false);
-    }
+    if (embedded || isMobile) setShowSidebar(false);
 
     // НЕ помечаем как прочитанное автоматически при выборе чата
     // Прочтение происходит только при явном действии:
@@ -378,7 +412,8 @@ export function ChatPage({
     // а так чат дочитывается целиком и список переходит в его квадрат;
     // канал контакта (?contact_type) подставится там же.
     const contactType = searchParams.get('contact_type');
-    setSearchParams(
+    if (embedded) setCreatedChatId(chat.id);
+    else setSearchParams(
       {
         open: String(chat.id),
         ...(contactType && { contact_type: contactType }),
@@ -421,32 +456,66 @@ export function ChatPage({
       .filter(Boolean);
   };
 
+  const resizeList = (next: number) => setListWidth(Math.min(55, Math.max(30, next)));
+
   return (
     <Box
       ref={containerRef}
       className={styles.container}
+      data-embedded={embedded || undefined}
       // height: 100% — наследуем от AppShell.Main (height: 100dvh, padding-bottom: 0).
       // Раньше было calc(100vh - 50px - 2*md): на мобильном 100vh > 100dvh пока
       // видна адресная строка, и нижняя часть с input уезжала за viewport.
       // --keyboard-inset выставляет VisualViewport-эффект выше: на iOS при
       // открытой клавиатуре поджимаем высоту, чтобы input не ушёл под неё.
-      style={{ height: 'calc(100% - var(--keyboard-inset, 0px))' }}>
+      style={{
+        height: 'calc(100% - var(--keyboard-inset, 0px))',
+        '--chat-list-width': listWidth + '%',
+      } as CSSProperties}>
+      {workspaceLayout && !embedded && !isMobile && (
+        <Box component="aside" className={styles.sections} aria-label={t('chatSections')}>
+          <ChatSections />
+        </Box>
+      )}
+
       {/* Chat list sidebar */}
       <Box
-        className={`${styles.sidebar} ${isMobile && !showSidebar ? styles.hidden : ''}`}>
+        className={`${styles.sidebar} ${isMobile && !showSidebar && selectedChat ? styles.hidden : ''}`}>
         <ChatList
           selectedChatId={selectedChat?.id}
           onSelectChat={handleSelectChat}
           onNewChat={handleNewChat}
+          embedded={embedded}
           onRefetchReady={refetch => {
             refetchChatsRef.current = refetch;
           }}
         />
       </Box>
 
+      {embedded && !isMobile && (
+        <div className={styles.listDivider} role="separator" aria-label={t('chatListWidth')}
+          aria-orientation="vertical" aria-valuemin={30} aria-valuemax={55}
+          aria-valuenow={Math.round(listWidth)} tabIndex={0}
+          onKeyDown={event => {
+            if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+            event.preventDefault();
+            if (event.key === 'Home') resizeList(30);
+            else if (event.key === 'End') resizeList(55);
+            else resizeList(listWidth + (event.key === 'ArrowLeft' ? -5 : 5));
+          }}
+          onPointerDown={event => event.currentTarget.setPointerCapture(event.pointerId)}
+          onPointerMove={event => {
+            if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+            const bounds = containerRef.current?.getBoundingClientRect();
+            if (bounds?.width) resizeList((event.clientX - bounds.left) / bounds.width * 100);
+          }}>
+          <IconGripVertical size={12} aria-hidden="true" />
+        </div>
+      )}
+
       {/* Chat area */}
       <Box
-        className={`${styles.chatArea} ${isMobile && showSidebar ? styles.hidden : ''}`}>
+        className={`${styles.chatArea} ${isMobile && (showSidebar || !selectedChat) ? styles.hidden : ''}`}>
         {selectedChat ? (
           <>
             <ChatHeader
@@ -457,6 +526,7 @@ export function ChatPage({
               onPinnedMessages={handleOpenPinnedModal}
               onSearch={() => setSearchModalOpen(true)}
               onBack={isMobile ? handleBackToList : undefined}
+              showLeadShortcut={!embedded}
               showDeletedMessages={showDeletedMessages}
               onToggleShowDeletedMessages={setShowDeletedMessages}
             />

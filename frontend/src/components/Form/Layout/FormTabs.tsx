@@ -7,6 +7,7 @@ import {
   useContext,
 } from 'react';
 import { Tabs, Box, Badge } from '@mantine/core';
+import { FormSectionDetails } from './FormSectionDetails';
 import classes from './FormLayout.module.css';
 import {
   useExtensions,
@@ -70,6 +71,7 @@ interface FormTabsProps {
   defaultTab?: string;
   variant?: 'default' | 'outline' | 'pills';
   orientation?: 'horizontal' | 'vertical';
+  presentation?: 'tabs' | 'sections';
 }
 
 /**
@@ -96,6 +98,7 @@ export function FormTabs({
   defaultTab,
   variant = 'default',
   orientation = 'horizontal',
+  presentation = 'tabs',
 }: FormTabsProps) {
   const extensionTabs = useFormTabExtensions();
   const extensionsBefore = useExtensions('before:FormTabs');
@@ -131,42 +134,53 @@ export function FormTabs({
         <Ext key={i} />
       ))}
       <FormTabsExtraContext.Provider value={NO_TABS}>
-        <Box className={classes.tabsContainer}>
-          <Tabs
-            defaultValue={defaultValue}
-            variant={variant}
-            orientation={orientation}
-            classNames={{
-              root: classes.tabsRoot,
-              list: classes.tabsList,
-              tab: classes.tab,
-              panel: classes.tabPanel,
-            }}>
-            <Tabs.List>
-              {tabs.map(tab => (
-                <Tabs.Tab
-                  key={tab.name}
-                  value={tab.name}
-                  leftSection={tab.icon}
-                  rightSection={
-                    tab.badge !== undefined ? (
-                      <Badge size="sm" variant="filled" radius="xl">
-                        {tab.badge}
-                      </Badge>
-                    ) : undefined
-                  }>
-                  {tab.label}
-                </Tabs.Tab>
-              ))}
-            </Tabs.List>
-
-            {tabs.map(tab => (
-              <Tabs.Panel key={tab.name} value={tab.name} pt="md">
+        {presentation === 'sections' ? (
+          <Box className={classes.sectionTabs}>
+            {[...tabs.filter(tab => tab.name === defaultValue), ...tabs.filter(tab => tab.name !== defaultValue)].map(tab => (
+              <FormSectionDetails key={tab.name} title={tab.label} icon={tab.icon}
+                preferenceKey={tab.name} defaultOpened={tab.name === defaultValue || tab.name === 'payments'}>
                 <TabContent name={tab.name}>{tab.children}</TabContent>
-              </Tabs.Panel>
+              </FormSectionDetails>
             ))}
-          </Tabs>
-        </Box>
+          </Box>
+        ) : (
+          <Box className={classes.tabsContainer}>
+            <Tabs
+              defaultValue={defaultValue}
+              variant={variant}
+              orientation={orientation}
+              classNames={{
+                root: classes.tabsRoot,
+                list: classes.tabsList,
+                tab: classes.tab,
+                panel: classes.tabPanel,
+              }}>
+              <Tabs.List>
+                {tabs.map(tab => (
+                  <Tabs.Tab
+                    key={tab.name}
+                    value={tab.name}
+                    leftSection={tab.icon}
+                    rightSection={
+                      tab.badge !== undefined ? (
+                        <Badge size="sm" variant="filled" radius="xl">
+                          {tab.badge}
+                        </Badge>
+                      ) : undefined
+                    }>
+                    {tab.label}
+                  </Tabs.Tab>
+                ))}
+              </Tabs.List>
+
+              {tabs.map(tab => (
+                <Tabs.Panel key={tab.name} value={tab.name} pt="md">
+                  <TabContent name={tab.name}>{tab.children}</TabContent>
+                </Tabs.Panel>
+              ))}
+            </Tabs>
+          </Box>
+        )}
       </FormTabsExtraContext.Provider>
       {extensionsAfter.map((Ext, i) => (
         <Ext key={i} />

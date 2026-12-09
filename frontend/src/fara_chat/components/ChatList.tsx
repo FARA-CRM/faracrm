@@ -143,6 +143,7 @@ interface ChatListProps {
   selectedChatId?: number;
   onSelectChat: (chat: Chat) => void;
   onNewChat: () => void;
+  embedded?: boolean;
   onRefetchReady?: (refetch: () => void) => void;
 }
 
@@ -150,6 +151,7 @@ export function ChatList({
   selectedChatId,
   onSelectChat,
   onNewChat,
+  embedded = false,
   onRefetchReady,
 }: ChatListProps) {
   const { t } = useTranslation('chat');
@@ -334,7 +336,7 @@ export function ChatList({
 
   if (error) {
     return (
-      <Box className={styles.container}>
+      <Box className={styles.container} data-embedded={embedded || undefined}>
         <Text c="red" ta="center" p="md">
           {t('errorLoadingChats')}
         </Text>
@@ -343,11 +345,11 @@ export function ChatList({
   }
 
   return (
-    <Box className={styles.container}>
+    <Box className={styles.container} data-embedded={embedded || undefined}>
       {/* Header */}
       <Box className={styles.header}>
         {/* На мобильном сайдбара нет — квадраты полосой над поиском. */}
-        {isMobile && (
+        {isMobile && !embedded && (
           <Box mb="sm">
             <ChatSections />
           </Box>

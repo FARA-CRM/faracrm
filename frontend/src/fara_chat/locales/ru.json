@@ -1,4 +1,5 @@
 {
+  "chatSections": "Разделы чатов",
   "customerLeads": "Лиды клиента",
   "openCustomerLead": "Открыть лид клиента",
   "customerLeadsUnavailable": "Лиды недоступны",
@@ -28,6 +29,8 @@
     "turn": "Релей звонков (TURN)"
   },
   "chats": "Чаты",
+  "chatListWidth": "Ширина списка чатов",
+  "backToChatList": "К списку чатов",
   "newChat": "Новый чат",
   "markAllRead": "Прочитать все",
   "createNewChat": "Создание нового чата",

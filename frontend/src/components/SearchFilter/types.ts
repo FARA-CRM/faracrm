@@ -1,3 +1,4 @@
+import type { MantineRadius } from '@mantine/core';
 /**
  * Типы для компонента SearchFilter
  */
@@ -90,6 +91,8 @@ export interface PresetFilter {
 
 // Пропсы для SearchFilter
 export interface SearchFilterProps {
+  quickSearchPlaceholder?: string;
+  radius?: MantineRadius;
   model: string;
   /** Callback при изменении фильтров (возвращает FilterExpression с AND/OR) */
   onFiltersChange: (filters: any[]) => void; // FilterExpression

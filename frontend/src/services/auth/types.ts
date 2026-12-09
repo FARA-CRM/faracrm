@@ -5,7 +5,7 @@ export interface User {
   name: string;
   lang_code?: string;
   home_page?: string | null;
-  layout_theme?: 'classic' | 'modern';
+  layout_theme?: 'classic' | 'modern' | 'workspace';
   notification_popup?: boolean;
   notification_sound?: boolean;
   /** Канал звонилки по умолчанию. Пусто — внутренний звонок сотруднику. */

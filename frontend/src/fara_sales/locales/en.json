@@ -1,4 +1,26 @@
 {
+  "workspace": {
+    "panelSettings": "Panel visibility",
+    "hideRelated": "Hide {{title}}",
+    "chat": "Chat",
+    "hideChat": "Hide chat",
+    "reorderInstructions": "Use the up and down arrow keys to reorder the sections.",
+    "reorderSection": "Reorder {{title}}",
+    "sections": "Order sections",
+    "loading": "Loading order",
+    "loadError": "Could not load the order",
+    "order": "Order #{{id}}",
+    "formWidth": "Order form width",
+    "relatedWidth": "Related sections width",
+    "orderDetails": "Order details",
+    "clientChat": "Client chat",
+    "related": "Related sections",
+    "teamNotes": "Team notes",
+    "activities": "Activities",
+    "clientCalls": "Client calls",
+    "attachments": "Attachments",
+    "due": "Balance due"
+  },
   "form": {
     "main": "General information",
     "customer": "Customer",

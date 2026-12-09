@@ -1,4 +1,26 @@
 {
+  "workspace": {
+    "panelSettings": "Видимость панелей",
+    "hideRelated": "Скрыть блок «{{title}}»",
+    "chat": "Чат",
+    "hideChat": "Скрыть чат",
+    "reorderInstructions": "Используйте стрелки вверх и вниз, чтобы изменить порядок блоков.",
+    "reorderSection": "Переместить блок «{{title}}»",
+    "sections": "Разделы заказа",
+    "loading": "Загрузка заказа",
+    "loadError": "Не удалось загрузить заказ",
+    "order": "Заказ №{{id}}",
+    "formWidth": "Ширина формы заказа",
+    "relatedWidth": "Ширина связанных разделов",
+    "orderDetails": "Карточка заказа",
+    "clientChat": "Чат клиента",
+    "related": "Связанные разделы",
+    "teamNotes": "Заметки команды",
+    "activities": "Активности",
+    "clientCalls": "Звонки клиента",
+    "attachments": "Вложения",
+    "due": "К оплате"
+  },
   "form": {
     "main": "Основная информация",
     "customer": "Клиент",

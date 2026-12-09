@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Box, Drawer, NavLink, Stack, Text, SimpleGrid, UnstyledButton, Portal } from '@mantine/core';
 import { IconApps, IconMenu2 } from '@tabler/icons-react';
 import { useNavigate } from 'react-router-dom';
@@ -10,9 +10,11 @@ interface AppLauncherProps {
   items: MenuGroup[];
   onSelectGroup: (group: MenuGroup) => void;
   compact?: boolean;
+  trigger?: ReactNode;
+  triggerClassName?: string;
 }
 
-export function AppLauncher({ items, onSelectGroup, compact = false }: AppLauncherProps) {
+export function AppLauncher({ items, onSelectGroup, compact = false, trigger, triggerClassName }: AppLauncherProps) {
   const [opened, setOpened] = useState(false);
   const [kiosk, setKiosk] = useState(false);
   const { t } = useTranslation();
@@ -64,11 +66,11 @@ export function AppLauncher({ items, onSelectGroup, compact = false }: AppLaunch
     <>
       {/* Кнопка открытия лаунчера */}
       <UnstyledButton
-        className={classes.launcherButton}
+        className={triggerClassName ?? classes.launcherButton}
         onClick={() => setOpened(true)}
-        aria-label={compact ? t('common:applications', 'Приложения') : "Open app launcher"}
+        aria-label={compact || trigger ? t('common:applications', 'Приложения') : "Open app launcher"}
         aria-expanded={opened}>
-        {compact ? <IconMenu2 size={24} /> : <IconApps size={24} />}
+        {trigger ?? (compact ? <IconMenu2 size={24} /> : <IconApps size={24} />)}
       </UnstyledButton>
 
       {compact && (

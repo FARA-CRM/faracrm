@@ -1,7 +1,9 @@
-import { ComponentType } from 'react';
+import { ComponentType, Suspense } from 'react';
 import { Route, Routes, useParams } from 'react-router-dom';
 
 import { RouteModelProps } from './type';
+import { Center, Loader } from '@mantine/core';
+import { useWorkspaceLayout } from '@/components/ModernTheme/ThemeContext';
 import { ViewWrapper } from '@/components/ViewWrapper';
 
 /**
@@ -10,8 +12,16 @@ import { ViewWrapper } from '@/components/ViewWrapper';
  * переиспользовал бы инстанс формы вместе с состоянием предыдущей записи
  * (useForm инициализируется один раз, панели, локальный state полей).
  */
-const RecordForm = ({ Form }: { Form: ComponentType }) => {
+const RecordForm = ({ Form, model }: { Form: ComponentType; model: string }) => {
   const { id } = useParams<{ id: string }>();
+  const workspaceLayout = useWorkspaceLayout();
+  if (model === 'sales' && workspaceLayout) {
+    return (
+      <Suspense key={id} fallback={<Center h="100%" role="status" aria-label="Загрузка заказа"><Loader /></Center>}>
+        <Form key={id} />
+      </Suspense>
+    );
+  }
   return <Form key={id} />;
 };
 
@@ -24,12 +34,12 @@ export const Model = ({
 }: RouteModelProps) => {
   return (
     <Routes>
-      {/* Формы БЕЗ локального <Suspense>: ленивый чанк формы всплывает до
+      {/* Обычные формы без локального <Suspense>: ленивый чанк формы всплывает до
           единственного <Suspense> в FaraRouters, чтобы на переходе список
           удерживался затемнённым, пока форма грузится (а не подменялся
           локальным полноэкранным спиннером). */}
       <Route path="create/*" element={Form ? <Form /> : null} />
-      <Route path=":id/*" element={Form ? <RecordForm Form={Form} /> : null} />
+      <Route path=":id/*" element={Form ? <RecordForm Form={Form} model={name} /> : null} />
       <Route
         path="/*"
         element={

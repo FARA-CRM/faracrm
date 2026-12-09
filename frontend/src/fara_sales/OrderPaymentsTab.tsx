@@ -1,5 +1,5 @@
+import { useFormRecordId } from '@/components/Form/FormContext';
 import { useState } from 'react';
-import { useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
   Alert, Badge, Button, CopyButton, FileButton, Group, Loader, Modal,
@@ -55,7 +55,7 @@ async function readQr(file: File): Promise<string> {
 
 export function OrderPaymentsTab() {
   const { t, i18n } = useTranslation('sales');
-  const { id } = useParams<{ id: string }>();
+  const id = useFormRecordId();
   const saleId = Number(id);
   const { currentData, isLoading, isError, refetch } = api.useOrderPaymentsQuery(saleId, {
     skip: !saleId,

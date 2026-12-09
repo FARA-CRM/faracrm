@@ -21,6 +21,9 @@ import classes from './Toolbar.module.css';
 export const Toolbar = ({
   model,
   id,
+  embedded,
+  hideViewSwitcher,
+  hideRecordNavigation,
   isCreateForm,
   // fieldsClient,
   parentFieldName,
@@ -35,6 +38,9 @@ export const Toolbar = ({
 }: {
   model: string;
   id?: string;
+  embedded?: boolean;
+  hideViewSwitcher?: boolean;
+  hideRecordNavigation?: boolean;
   isCreateForm: boolean;
   // fieldsClient: Field[];
   parentFieldName?: string;
@@ -85,7 +91,7 @@ export const Toolbar = ({
   );
 
   // Не показываем ViewSwitcher если это модальная форма или вложенная форма
-  const showViewSwitcher = !modalClose && !parentForm;
+  const showViewSwitcher = !embedded && !modalClose && !parentForm;
 
   // Показываем панели (активности, сообщения, вложения) для существующих записей
   const showPanels =
@@ -98,13 +104,13 @@ export const Toolbar = ({
 
   // Раскладка блоков nav / base / custom / views — Toolbar.module.css
   return (
-    <div className={classes.toolbar}>
+    <div className={classes.toolbar} data-compact={hideViewSwitcher || undefined}>
       <div className={classes.bar}>
         <div className={classes.nav}>
           {/* Навигация по записям: «К списку» и пейджер по выборке, из
             которой открыта форма (без контекста пейджер не рендерится).
             Только у самостоятельной формы — не в попапе и не во вложенной. */}
-          {showViewSwitcher && (
+          {showViewSwitcher && !hideRecordNavigation && (
             <>
               <BackToListButton model={model} />
               <RecordPager />
@@ -171,7 +177,7 @@ export const Toolbar = ({
           {showModuleButtons && moduleButtons.map((Ext, i) => <Ext key={i} />)}
         </div>
 
-        {showViewSwitcher && (
+        {showViewSwitcher && !hideViewSwitcher && (
           <div className={classes.views}>
             <ViewSwitcher
               value="form"

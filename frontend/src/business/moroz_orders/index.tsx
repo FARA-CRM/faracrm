@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { Alert, Badge, Button, Group, Paper, Select, TextInput, Stack, Text, Title } from '@mantine/core';
-import { Link, useParams } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { useSelector } from 'react-redux';
-import { useFormContext } from '@/components/Form/FormContext';
+import { useFormContext, useFormRecordId } from '@/components/Form/FormContext';
 import { useAppInstalled } from '@/hooks/useInstalledApps';
 import { useIsSystemAdmin } from '@/hooks/useIsSystemAdmin';
 import { crudApi, useSearchQuery } from '@/services/api/crudApi';
@@ -114,7 +114,7 @@ const api = crudApi.injectEndpoints({
 
 function MorozOrderPanel() {
   const installed = useAppInstalled('moroz_orders');
-  const { id } = useParams();
+  const id = useFormRecordId();
   const saleId = Number(id);
   const admin = useIsSystemAdmin();
   const roles = useSelector(selectCurrentSession)?.user_id?.role_ids ?? [];

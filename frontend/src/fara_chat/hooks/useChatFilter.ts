@@ -1,3 +1,4 @@
+import { createContext, useContext } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useNavigationPreferences } from '@/hooks/useNavigationPreferences';
 import type { ChatSection } from '@/services/api/chat';
@@ -19,6 +20,11 @@ export interface ChatFilter {
   unread?: true;
 }
 
+export const EmbeddedChatFilter = createContext<{
+  filter: ChatFilter;
+  update: (patch: Partial<ChatFilter>) => void;
+} | null>(null);
+
 function parseSection(params: URLSearchParams, defaultSection: ChatSection): ChatSection | undefined {
   if (params.has('folder_id')) return undefined;
   const section = params.get('section');
@@ -29,6 +35,7 @@ function parseSection(params: URLSearchParams, defaultSection: ChatSection): Cha
 }
 
 export function useChatFilter() {
+  const embedded = useContext(EmbeddedChatFilter);
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const { order: sectionOrder, hidden: hiddenSections, savePreferences } =
@@ -64,5 +71,5 @@ export function useChatFilter() {
     navigate(`/chat?${key}=${value}`);
   };
 
-  return { filter, update, open, sectionOrder, hiddenSections, visibleSections, savePreferences };
+  return { filter, update, open, sectionOrder, hiddenSections, visibleSections, savePreferences, ...embedded };
 }

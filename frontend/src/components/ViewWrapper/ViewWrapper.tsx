@@ -6,8 +6,12 @@ import {
   startTransition,
   Suspense,
   ComponentType,
+  type ReactNode,
 } from 'react';
-import { Group, Loader, Center, ActionIcon, Tooltip, Box } from '@mantine/core';
+import { Group, Loader, Center, ActionIcon, Tooltip, Box, Paper } from '@mantine/core';
+import { useTranslation } from 'react-i18next';
+import { modelMenuLabel } from '@/components/NavbarMenu/menuHelpers';
+import { SectionHeader } from './SectionHeader';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useMediaQuery } from '@mantine/hooks';
 import { IconSearch } from '@tabler/icons-react';
@@ -36,10 +40,14 @@ import {
 } from './viewStateStore';
 import { useLazySearchQuery } from '@/services/api/crudApi';
 import { FilterExpression } from '@/services/api/crudTypes';
+import { useWorkspaceLayout } from '@/components/ModernTheme/ThemeContext';
 import classes from './ViewWrapper.module.css';
 
 interface ViewWrapperProps {
   model: string;
+  title?: ReactNode;
+  headerActions?: ReactNode;
+  searchPlaceholder?: string;
   ListComponent: ComponentType;
   KanbanComponent?: ComponentType;
   GanttComponent?: ComponentType;
@@ -51,12 +59,17 @@ interface ViewWrapperProps {
 
 export function ViewWrapper({
   model,
+  title,
+  headerActions,
+  searchPlaceholder,
   ListComponent,
   KanbanComponent,
   GanttComponent,
   presetFilters = [],
   hideSearch = false,
 }: ViewWrapperProps) {
+  const workspaceLayout = useWorkspaceLayout();
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
   const isReturning = useIsReturningToView();
@@ -299,9 +312,51 @@ export function ViewWrapper({
   // Мемоизируем value контекста чтобы List не перерисовывался при каждом рендере ViewWrapper
   const filterContextValue = useMemo(() => ({ filters }), [filters]);
 
+  const headerSlotValue = useMemo(() => ({
+    model,
+    node: headerSlot,
+    toolbarInHeader: workspaceLayout && viewType === 'list',
+  }), [model, headerSlot, workspaceLayout, viewType]);
+
+  if (workspaceLayout) {
+    const { label, labelKey } = modelMenuLabel(model);
+    return (
+      <FilterContext.Provider value={filterContextValue}>
+        <HeaderSlotContext.Provider value={headerSlotValue}>
+          <div className={classes.sectionLayout}>
+            <SectionHeader
+              title={title ?? t(labelKey, { defaultValue: label })}
+              search={!hideSearch && (
+                <SearchFilter
+                  model={model}
+                  onFiltersChange={handleFiltersChange}
+                  presetFilters={presetFilters}
+                  quickSearchPlaceholder={searchPlaceholder ?? (model === 'sales'
+                    ? t('common:searchOrderName', 'Поиск по названию заказа')
+                    : t('common:search'))}
+                  radius="md"
+                />
+              )}
+              viewSwitcher={availableViews.length > 1 && (
+                <ViewSwitcher
+                  value={viewType}
+                  onChange={handleViewChange}
+                  availableViews={availableViews}
+                  compactOnNarrow
+                />
+              )}
+              actions={<>{headerActions}<Group ref={setHeaderSlot} gap="xs" /></>}
+            />
+            <Paper withBorder radius="md" className={classes.content}>{content}</Paper>
+          </div>
+        </HeaderSlotContext.Provider>
+      </FilterContext.Provider>
+    );
+  }
+
   return (
     <FilterContext.Provider value={filterContextValue}>
-      <HeaderSlotContext.Provider value={headerSlot}>
+      <HeaderSlotContext.Provider value={headerSlotValue}>
       <div className={classes.container}>
         <div className={classes.header}>
           <Group justify="space-between" gap="xs" p="xs" wrap="wrap">

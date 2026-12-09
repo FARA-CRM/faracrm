@@ -9,7 +9,7 @@ import {
   NumberInput,
   Box,
 } from '@mantine/core';
-import { useFormContext } from '@/components/Form/FormContext';
+import { useFormContext, useFormFields } from '@/components/Form/FormContext';
 
 /**
  * Блок итогов заказа продаж. Рендерится СПРАВА от таблицы позиций
@@ -92,6 +92,7 @@ function TotalRow({
 export function SalesTotalsSummary(_props: { children?: ReactNode }) {
   const { t } = useTranslation('sales');
   const form = useFormContext();
+  const { compactLayout } = useFormFields();
   const values = form.getValues();
 
   const undiscounted = toNum(values.amount_undiscounted);
@@ -180,6 +181,10 @@ export function SalesTotalsSummary(_props: { children?: ReactNode }) {
             },
           }}
         />
+        {compactLayout && <>
+          <Divider my={4} />
+          <TotalRow label={t('workspace.due')} value={money(Math.max(0, total - paid))} bold />
+        </>}
       </Stack>
     </Paper>
   );

@@ -40,7 +40,7 @@ import { Toolbar } from './Toolbar';
 import { ColumnsMenu } from './ColumnsMenu';
 import { ListMenu } from './ListMenu';
 import { useColumnConfig } from './useColumnConfig';
-import { useHeaderSlot } from '@/components/ViewWrapper/HeaderSlotContext';
+import { useHeaderSlot, useHeaderToolbar } from '@/components/ViewWrapper/HeaderSlotContext';
 import {
   loadViewState,
   saveViewState,
@@ -245,7 +245,8 @@ export const List = <RecordType extends FaraRecord>({
   // Слот в шапке ViewWrapper: если он есть — меню «⋮» (колонки, Excel)
   // рендерим туда (портал), а не в тулбар списка. Вне ViewWrapper слота нет
   // (null) — тогда фолбэк в собственный тулбар (см. columnsControl ниже).
-  const headerSlot = useHeaderSlot();
+  const headerSlot = useHeaderSlot(props.model);
+  const toolbarInHeader = useHeaderToolbar(props.model);
 
   // Записать выбор колонок при размонтировании, если меню закрыть не успели
   // (навигация с открытым поповером). Guard по dirty — внутри хука.
@@ -497,23 +498,28 @@ export const List = <RecordType extends FaraRecord>({
     order: originalArgs?.order,
   };
 
+  const toolbar = (
+    <Toolbar
+      selectedRecords={selectedRecords}
+      model={props.model}
+      fields={data.fields}
+      massActions={massActions}
+      readOnly={readOnly}
+      selectionActions={selectionActions}
+      extraActions={toolbarActions}
+      onClearSelection={() => setSelectedRecords([])}
+      onExportSelected={
+        excelEnabled ? () => setExcelModal('selected') : undefined
+      }
+      columnsControl={!headerSlot || toolbarInHeader ? headerControls : undefined}
+      headerTarget={toolbarInHeader ? headerSlot : null}
+    />
+  );
+
   return (
     <>
-      {headerSlot && createPortal(headerControls, headerSlot)}
-      <Toolbar
-        selectedRecords={selectedRecords}
-        model={props.model}
-        fields={data.fields}
-        massActions={massActions}
-        readOnly={readOnly}
-        selectionActions={selectionActions}
-        extraActions={toolbarActions}
-        onClearSelection={() => setSelectedRecords([])}
-        onExportSelected={
-          excelEnabled ? () => setExcelModal('selected') : undefined
-        }
-        columnsControl={headerSlot ? undefined : headerControls}
-      />
+      {headerSlot && !toolbarInHeader && createPortal(headerControls, headerSlot)}
+      {toolbar}
       {excelEnabled && (
         <>
           {/* Одна модалка на экспорт выборки и выбранных строк (ids). */}

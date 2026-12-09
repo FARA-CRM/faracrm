@@ -29,6 +29,7 @@ interface ChatHeaderProps {
   onSettings?: () => void;
   onSearch?: () => void;
   onPinnedMessages?: () => void;
+  showLeadShortcut?: boolean;
   onBack?: () => void; // Кнопка "назад" на мобильном
   showDeletedMessages?: boolean;
   onToggleShowDeletedMessages?: (v: boolean) => void;
@@ -42,6 +43,7 @@ export function ChatHeader({
   onSearch,
   onPinnedMessages,
   onBack,
+  showLeadShortcut = true,
   showDeletedMessages = false,
   onToggleShowDeletedMessages,
 }: ChatHeaderProps) {
@@ -140,7 +142,7 @@ export function ChatHeader({
         <Group gap="sm" wrap="nowrap" style={{ overflow: 'hidden' }}>
           {/* Кнопка "назад" — только на мобильном (передаётся из ChatPage) */}
           {onBack && (
-            <ActionIcon variant="subtle" size="lg" onClick={onBack}>
+            <ActionIcon variant="subtle" size="lg" aria-label={t('backToChatList')} onClick={onBack}>
               <IconArrowLeft size={20} />
             </ActionIcon>
           )}
@@ -168,7 +170,7 @@ export function ChatHeader({
         </Group>
 
         <Group gap="xs" wrap="nowrap">
-          <ChatLeadsMenu key={chat.id} chat={chat} />
+          {showLeadShortcut && <ChatLeadsMenu key={chat.id} chat={chat} />}
           {/* Call button — только в direct-чате между юзерами */}
           {otherUser && (
             <CallButton peer={{ id: otherUser.id, name: otherUser.name }} />

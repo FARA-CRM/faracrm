@@ -121,6 +121,12 @@ const menuTree: GroupConfig[] = [
           { id: 'moroz_story', to: '/moroz_story', label: 'Сюжеты' },
           { id: 'moroz_bundle', to: '/moroz_bundle', label: 'Комплекты' },
           { id: 'moroz_story_example', to: '/moroz_story_example', label: 'Примеры' },
+        ],
+      },
+      {
+        id: 'moroz_intake', label: 'Приём заказов', Icon: IconSettings,
+        adminOnly: true, requiredApp: 'moroz_orders',
+        submenus: [
           { id: 'moroz_channel', to: '/moroz_channel', label: 'Каналы заказов' },
           { id: 'moroz_moderator', to: '/moroz_moderator', label: 'Модераторы Telegram' },
         ],
@@ -156,7 +162,7 @@ const menuTree: GroupConfig[] = [
         id: 'category_proj_settings',
         Icon: IconSettings,
         label: 'Настройки',
-        labelKey: 'tasks:menu.task_stage',
+        labelKey: 'tasks:menu.settings',
         defaultCollapsed: true,
         submenus: [{ model: 'task_stage' }, { model: 'task_tag' }],
       },

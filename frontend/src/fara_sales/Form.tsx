@@ -1,3 +1,6 @@
+import { useParams } from 'react-router-dom';
+import { useWorkspaceLayout } from '@/components/ModernTheme/ThemeContext';
+import { SalesRecordLayout } from './SalesRecordLayout';
 import { Form } from '@/components/Form/Form';
 import { Field } from '@/components/List/Field';
 import { ViewFormProps } from '@/route/type';
@@ -36,14 +39,22 @@ import { useTranslation } from 'react-i18next';
  */
 export function ViewFormSales(props: ViewFormProps) {
   const { t } = useTranslation('sales');
+  const { id } = useParams<{ id: string }>();
+  const workspaceLayout = useWorkspaceLayout();
+  const standaloneOrder = workspaceLayout && !!id && !props.embeddedRecordId && !props.isCreateForm
+    && !props.modalClose && !props.parentForm;
+  const sectionLayout = standaloneOrder || (workspaceLayout && !!props.embeddedRecordId);
   const paymentsInstalled = useAppInstalled('payment_sales');
 
   // Кнопка «Печать» — у тулбара формы, отдельно подключать не нужно
   return (
-    <Form<SaleRecord> model="sales" {...props} actions={<CopyRecordButton />}>
+    <Form<SaleRecord> model="sales" {...props} actions={<CopyRecordButton />}
+      recordLayout={standaloneOrder ? SalesRecordLayout : undefined}>
       {/* Основная информация */}
       <FormSection
         title={t('form.main')}
+        presentation={sectionLayout ? 'details' : undefined}
+        preferenceKey="general"
         icon={<IconShoppingCart size={18} />}>
         <FormRow cols={3}>
           <Field name="name" label={t('sales.name')} />
@@ -81,7 +92,7 @@ export function ViewFormSales(props: ViewFormProps) {
       </FormSection>
 
       {/* Вкладки */}
-      <FormTabs defaultTab="lines">
+      <FormTabs defaultTab="lines" presentation={sectionLayout ? 'sections' : 'tabs'}>
         {paymentsInstalled && (
           <FormTab
             name="payments"
@@ -95,8 +106,8 @@ export function ViewFormSales(props: ViewFormProps) {
           icon={<IconList size={16} />}>
           {/* Таблица позиций (~75%) слева, блок итогов (~25%) справа.
               FormRow=SimpleGrid(4 кол.), FormCol span 3 / span 1. */}
-          <FormRow cols={4}>
-            <FormCol span={3}>
+          <FormRow cols={standaloneOrder ? 1 : 4}>
+            <FormCol span={standaloneOrder ? 1 : 3}>
               <Field
                 name="order_line_ids"
                 label=""

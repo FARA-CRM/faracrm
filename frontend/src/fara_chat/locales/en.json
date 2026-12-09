@@ -1,4 +1,5 @@
 {
+  "chatSections": "Chat sections",
   "customerLeads": "Customer leads",
   "openCustomerLead": "Open customer lead",
   "customerLeadsUnavailable": "Leads unavailable",
@@ -28,6 +29,8 @@
     "turn": "Call relay (TURN)"
   },
   "chats": "Chats",
+  "chatListWidth": "Chat list width",
+  "backToChatList": "Back to chats",
   "newChat": "New Chat",
   "markAllRead": "Mark all read",
   "createNewChat": "Create New Chat",

@@ -1,4 +1,6 @@
 {
+  "accountMenu": "Меню пользователя",
+  "designWorkspace": "Новый дизайн",
   "incomingCall": "Входящий звонок",
   "outgoingCall": "Исходящий звонок",
   "callAnswered": "Отвечен",
@@ -15,7 +17,14 @@
   "createAndFill": "Создать и заполнить…",
   "delete": "Удалить",
   "edit": "Редактировать",
+  "selectionToolbar": "Выбранные записи",
+  "selectedRecordCount": "Выбрано: {{count}}",
+  "clearSelection": "Снять выделение",
+  "selectionActions": "Действия",
+  "navigationMain": "Основное",
+  "discardUnsavedForms": "Есть несохранённые изменения. Продолжить без сохранения?",
   "search": "Поиск...",
+  "searchOrderName": "Поиск по названию заказа",
   "loading": "Загрузка...",
   "noRecords": "Нет записей",
   "add": "Добавить",
@@ -118,6 +127,7 @@
     "position": "{{index}} из {{total}}"
   },
   "viewSwitcher": {
+    "choose": "Вид",
     "list": "Список",
     "kanban": "Канбан",
     "gantt": "Гант",

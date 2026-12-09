@@ -1,0 +1,14 @@
+.compact.compact {
+  display: none;
+  gap: 2px;
+}
+
+@container section-header (max-width: 32rem) {
+  .compact.compact {
+    display: inline-flex;
+  }
+
+  .expanded.expanded {
+    display: none;
+  }
+}

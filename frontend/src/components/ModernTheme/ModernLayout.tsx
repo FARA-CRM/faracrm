@@ -1,8 +1,9 @@
+import { workspacePath } from '@/fara_workspace/paths';
 import { useEffect, useMemo, useState } from 'react';
 import { AppShell, Badge, Box, Flex, Group, NavLink, ScrollArea, ActionIcon, Menu, Tooltip, Stack, Divider, Button } from '@mantine/core';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, matchPath, useLocation } from 'react-router-dom';
 import { useMediaQuery } from '@mantine/hooks';
-import { IconHome, IconLayoutSidebar, IconChevronLeft, IconCheck, IconPencil } from '@tabler/icons-react';
+import { IconHome, IconLayoutSidebar, IconChevronLeft, IconCheck, IconPencil, IconColumns2, IconChevronRight, IconLayoutSidebarFilled } from '@tabler/icons-react';
 
 import FaraRouters from '@/route/Routers';
 import Logo from '@/components/Logo';
@@ -30,7 +31,10 @@ import { NotificationListener } from '@/components/NotificationToast/Notificatio
 import Dashboard from './Dashboard';
 import { AppLauncher } from './AppLauncher';
 import { HorizontalMenu } from './HorizontalMenu';
-import { MobileSubmenuDrawer } from './MobileSubmenuDrawer';
+import { MobileSubmenuDrawer, WorkspaceSectionMenu } from './MobileSubmenuDrawer';
+import { useWorkspaceLayout } from './ThemeContext';
+import { WorkspaceSearch } from './WorkspaceSearch';
+import { FaraPrint } from './FaraPrint';
 import { ChatSections } from '@/fara_chat/components/ChatSections';
 import classes from './ModernLayout.module.css';
 import { useSelector } from 'react-redux';
@@ -42,11 +46,14 @@ import { useHasWorkspaceApp } from '@/hooks/useWorkspaceApps';
 
 export function ModernLayout() {
   const location = useLocation();
+  const workspace = useWorkspaceLayout();
   const isMobile = useMediaQuery('(max-width: 768px)');
   const usesAppDrawer = useMediaQuery('(width < 62em)');
   const { t, i18n } = useTranslation('workspace');
   const homeLabel = i18n.language.startsWith('ru') ? 'Главная' : 'Home';
   const ru = i18n.language.startsWith('ru');
+  const [workspaceExpanded, setWorkspaceExpanded] = useState(false);
+  const [workspaceSidebarHidden, setWorkspaceSidebarHidden] = useState(false);
   const [sidebar, setSidebar] = useState(() => localStorage.getItem('fara.sidebar.mode') ?? 'wide');
   const [width, setWidth] = useState(() => Number(localStorage.getItem('fara.sidebar.width')) || 200);
   const [resizing, setResizing] = useState(false);
@@ -56,7 +63,10 @@ export function ModernLayout() {
     localStorage.setItem('fara.sidebar.mode', sidebar);
     localStorage.setItem('fara.sidebar.width', String(width));
   }, [sidebar, width]);
-  const sidebarWidth = sidebar === 'hidden' ? 0 : sidebar === 'icons' ? 58 : width;
+  const workspaceSidebarWidth = workspaceExpanded ? 200 : 64;
+  const sidebarWidth = workspace
+    ? (workspaceSidebarHidden ? 0 : workspaceSidebarWidth)
+    : sidebar === 'hidden' ? 0 : sidebar === 'icons' ? 58 : width;
   const sidebarLabel = ru ? 'Боковое меню' : 'Sidebar';
 
 
@@ -96,23 +106,12 @@ export function ModernLayout() {
   const outdated = useIsOutdated();
   const headerHidden = useLayoutHeaderHidden() && !outdated;
 
-  const crm = menuItems.find(group => group.appKey === 'crm');
-  const navigationGroups = crm
-    ? menuItems.filter(group => !['sales', 'contacts'].includes(group.appKey ?? ''))
-      .map(group => group === crm ? {
-        ...crm,
-        submenus: [
-          ...(crm.submenus ?? []),
-          ...menuItems.filter(item => ['sales', 'contacts'].includes(item.appKey ?? ''))
-            .flatMap(item => item.submenus ?? []),
-        ],
-      } : group)
-    : menuItems;
-  const appLinks = navigationGroups.map(group => {
+  const appLinks = menuItems.map(group => {
     const links = group.submenus?.flatMap(item =>
       item.type === 'category' ? item.submenus.map(child => child.to) : [item.to],
     ) ?? [];
-    return { group, links, to: group.to ?? links[0] };
+    const firstPage = group.submenus?.find(item => item.type === 'simple');
+    return { group, links, to: group.to ?? firstPage?.to ?? links[0] };
   });
   const sidebarLinks = new Map(appLinks.filter(app => app.to).map(app => [app.group.id, app]));
   const sidebarPrefs = useNavigationPreferences('fara-app-sidebar-order', [...sidebarLinks.keys()]);
@@ -126,17 +125,35 @@ export function ModernLayout() {
     (group.to && matches(group.to)) || links.some(matches),
   )?.group ?? null;
   const isInChat = matches('/chat');
+  const chatSectionsInShell = isInChat && !workspace;
+  const iconSidebar = workspace ? !workspaceExpanded : sidebar === 'icons';
+  const workspaceLabel = ru ? 'Рабочая область' : 'Workspace';
+  const orderPage = matchPath('/sales/:id/*', location.pathname);
+  const fullWidthWorkspacePage = workspace && (
+    matches(workspacePath) || /^\d+$/.test(orderPage?.params.id ?? '')
+  );
+  const workspaceItem: MenuGroup = {
+    type: 'group', id: 'workspace', label: workspaceLabel, Icon: IconColumns2, to: workspacePath,
+  };
+  const sidebarVisibilityLabel = workspaceSidebarHidden
+    ? (ru ? 'Показать сайдбар' : 'Show sidebar')
+    : (ru ? 'Скрыть сайдбар' : 'Hide sidebar');
+  const sidebarExpansionLabel = workspaceExpanded
+    ? (ru ? 'Свернуть сайдбар' : 'Collapse sidebar')
+    : (ru ? 'Развернуть сайдбар' : 'Expand sidebar');
+  const brandMark = <span aria-hidden="true">F</span>;
 
   return (
     <ChatWebSocketProvider>
       <CallProvider>
         <NotificationListener />
         <AppShell
+        layout={workspace ? 'alt' : 'default'}
         header={{ height: { base: 48, sm: 60 }, collapsed: headerHidden }}
         navbar={{
-          width: sidebarWidth + (isInChat ? 104 : 0),
+          width: sidebarWidth + (chatSectionsInShell ? 104 : 0),
           breakpoint: 'md',
-          collapsed: { mobile: true, desktop: !sidebarWidth && !isInChat },
+          collapsed: { mobile: true, desktop: !sidebarWidth && !chatSectionsInShell },
         }}
         aside={{
           width: asideWidth ?? 0,
@@ -146,14 +163,15 @@ export function ModernLayout() {
         // Чат на мобильном — без полей: список и переписка во всю ширину.
         // Строкой, не 0: base = 0 Mantine пропускает (if (padding.base)),
         // и отступ под шапку у основной области пропадает.
-        padding={{ base: isInChat ? '0px' : 'xs', sm: 'md' }}
+        padding={fullWidthWorkspacePage ? '0px' : { base: isInChat ? '0px' : 'xs', sm: 'md' }}
         transitionDuration={resizing ? 0 : 200}
         transitionTimingFunction="ease">
-        <AppShell.Header className={classes.header}>
-          <Flex align="center" h="100%" gap={{ base: 'xs', sm: 'md' }}>
+        <AppShell.Header className={classes.header} data-fara-print={workspace ? 'header' : undefined}>
+          {workspace && <FaraPrint />}
+          <Flex className={workspace ? classes.workspaceHeader : undefined} align="center" h="100%" gap={{ base: 'xs', sm: 'md' }}>
             {/* Кнопка App Launcher */}
-            <Group px="xs" gap="xs" wrap="nowrap">
-              {sidebar === 'hidden' && (
+            <Group px="xs" gap="xs" wrap="nowrap" hiddenFrom={workspace ? 'md' : undefined}>
+              {!workspace && sidebar === 'hidden' && (
                 <ActionIcon visibleFrom="md" variant="default"
                   aria-label={ru ? 'Вернуть боковое меню' : 'Show sidebar'}
                   onClick={() => setSidebar('wide')}>
@@ -161,17 +179,20 @@ export function ModernLayout() {
                 </ActionIcon>
               )}
               <AppLauncher
-                compact={!!usesAppDrawer}
+                compact={!workspace && !!usesAppDrawer}
+                trigger={workspace ? brandMark : undefined}
+                triggerClassName={workspace ? classes.workspaceBrand : undefined}
                 items={usesAppDrawer ? [
+                  ...(workspace ? [workspaceItem] : []),
                   { type: 'group', id: 'dashboard', label: homeLabel, Icon: IconHome, to: '/dashboard' },
-                  ...navigationGroups,
+                  ...menuItems,
                 ] : menuItems}
                 onSelectGroup={() => undefined}
               />
             </Group>
 
             {/* Логотип — скрываем на маленьких mobile чтобы дать место меню */}
-            <Box
+            {!workspace && <Box
               visibleFrom="xs"
               style={{
                 display: 'flex',
@@ -180,10 +201,10 @@ export function ModernLayout() {
                 minWidth: 0,
               }}>
               <Logo />
-            </Box>
+            </Box>}
 
             {/* Активное «Рабочее место» пользователя — бейдж, только desktop */}
-            {session?.user_id?.workspace_id?.name && (
+            {!workspace && session?.user_id?.workspace_id?.name && (
               <Box visibleFrom="md" style={{ flexShrink: 0 }}>
                 <Badge
                   variant="light"
@@ -196,7 +217,27 @@ export function ModernLayout() {
               </Box>
             )}
 
-            {/* Горизонтальное меню — только tablet+ */}
+            {workspace ? <>
+              {workspaceSidebarHidden && (
+                <Group gap="xs" wrap="nowrap" visibleFrom="md">
+                  <AppLauncher items={[workspaceItem, ...menuItems]} onSelectGroup={() => undefined}
+                    trigger={brandMark} triggerClassName={classes.workspaceBrand} />
+                  <Tooltip label={sidebarVisibilityLabel}>
+                    <ActionIcon size="lg" variant="default" aria-label={sidebarVisibilityLabel}
+                      aria-expanded={false} onClick={() => setWorkspaceSidebarHidden(false)}>
+                      <IconLayoutSidebar size={19} />
+                    </ActionIcon>
+                  </Tooltip>
+                </Group>
+              )}
+              <WorkspaceSectionMenu
+                key={activeGroup?.id}
+                activeGroup={activeGroup}
+                mobile={isMobile}
+                compact={!!usesAppDrawer}
+                search={<WorkspaceSearch groups={menuItems} />}
+              />
+            </> : <>
             <Box
               visibleFrom="md"
               style={{ flex: 1, overflow: 'hidden', minWidth: 0 }}>
@@ -205,6 +246,7 @@ export function ModernLayout() {
 
             {/* Спейсер для mobile (когда нет HorizontalMenu) */}
             <Box hiddenFrom="md" style={{ flex: 1 }} />
+            </>}
 
             {/* Правая часть */}
             <Group
@@ -212,7 +254,7 @@ export function ModernLayout() {
               px={{ base: 'xs', sm: 'md' }}
               gap={{ base: 4, sm: 'sm' } as any}
               style={{ flexShrink: 0 }}>
-              <MobileSubmenuDrawer activeGroup={activeGroup} />
+              {!workspace && <MobileSubmenuDrawer activeGroup={activeGroup} />}
               {/* Иконки модулей (registerHeaderAction): студия и т.п. */}
               {headerActions.map(([key, Action]) => (
                 <Action key={key} />
@@ -245,16 +287,33 @@ export function ModernLayout() {
           </Flex>
         </AppShell.Header>
 
-        <AppShell.Navbar>
+        <AppShell.Navbar visibleFrom={workspace ? 'md' : undefined}
+          className={workspace ? classes.workspaceNavbar : undefined} data-fara-print={workspace ? 'sidebar' : undefined}>
+          {workspace && <FaraPrint count={8} />}
           <Flex h="100%" style={{ minHeight: 0 }}>
             {sidebarWidth > 0 && (
               <Flex direction="column" pos="relative" w={sidebarWidth} style={{ flexShrink: 0, minHeight: 0 }}>
+                {workspace && (
+                  <Group justify="center" h={60} className={classes.workspaceRailTop}>
+                    <AppLauncher items={[workspaceItem, ...menuItems]} onSelectGroup={() => undefined}
+                      trigger={workspaceExpanded ? <Logo /> : brandMark}
+                      triggerClassName={workspaceExpanded ? classes.workspaceWordmark : classes.workspaceBrand} />
+                  </Group>
+                )}
                 <ScrollArea p="xs" style={{ flex: 1, minHeight: 0 }}>
-                  <Stack component="nav" gap={4} aria-label={sidebarLabel}>
-                    <Tooltip label={homeLabel} position="right" disabled={sidebar !== 'icons'}>
+                  <Stack component="nav" gap={4} aria-label={sidebarLabel} className={workspace && iconSidebar ? classes.workspaceIcons : undefined}>
+                    {workspace && (
+                      <Tooltip label={workspaceLabel} position="right" disabled={!iconSidebar}>
+                        <NavLink component={Link} to={workspacePath} active={matches(workspacePath)}
+                          aria-label={workspaceLabel} label={iconSidebar ? undefined : workspaceLabel}
+                          variant="filled" mih={40} style={{ borderRadius: 'var(--mantine-radius-md)' }}
+                          leftSection={<IconColumns2 size={20} />} />
+                      </Tooltip>
+                    )}
+                    <Tooltip label={homeLabel} position="right" disabled={!iconSidebar}>
                       <NavLink component={Link} to="/dashboard" aria-label={homeLabel}
                         variant="filled" mih={40} style={{ borderRadius: 'var(--mantine-radius-md)' }}
-                        label={sidebar === 'icons' ? undefined : homeLabel}
+                        label={iconSidebar ? undefined : homeLabel}
                         leftSection={<IconHome size={20} />} active={matches('/dashboard')} />
                     </Tooltip>
                     {sidebarPrefs.order.filter(id => !sidebarPrefs.hidden.includes(id)).map(id => {
@@ -262,17 +321,38 @@ export function ModernLayout() {
                       if (!to) return null;
                       const label = appLabel(group);
                       return (
-                        <Tooltip key={group.id} label={label} position="right" disabled={sidebar !== 'icons'}>
+                        <Tooltip key={group.id} label={label} position="right" disabled={!iconSidebar}>
                           <NavLink component={Link} to={to} aria-label={label}
                             variant="filled" mih={40} style={{ borderRadius: 'var(--mantine-radius-md)' }}
-                            label={sidebar === 'icons' ? undefined : label}
+                            label={iconSidebar ? undefined : label}
                             leftSection={<group.Icon size={20} />} active={activeGroup?.id === group.id} />
                         </Tooltip>
                       );
                     })}
                   </Stack>
                 </ScrollArea>
-                <Box component="footer">
+                {workspace && (
+                  <Box component="footer">
+                    <Divider />
+                    <Flex p="xs" gap="xs" align="center" justify="center"
+                      direction={workspaceExpanded ? 'row' : 'column'}>
+                      <Tooltip label={sidebarExpansionLabel} position={workspaceExpanded ? 'top' : 'right'}>
+                        <ActionIcon size="lg" variant="default" aria-label={sidebarExpansionLabel}
+                          aria-expanded={workspaceExpanded}
+                          onClick={() => setWorkspaceExpanded(value => !value)}>
+                          {workspaceExpanded ? <IconChevronLeft size={18} /> : <IconChevronRight size={18} />}
+                        </ActionIcon>
+                      </Tooltip>
+                      <Tooltip label={sidebarVisibilityLabel} position={workspaceExpanded ? 'top' : 'right'}>
+                        <ActionIcon size="lg" variant="default" aria-label={sidebarVisibilityLabel}
+                          aria-expanded onClick={() => setWorkspaceSidebarHidden(true)}>
+                          <IconLayoutSidebarFilled size={19} />
+                        </ActionIcon>
+                      </Tooltip>
+                    </Flex>
+                  </Box>
+                )}
+                {!workspace && <Box component="footer">
                   <Divider />
                   <Group p="xs" gap="xs" wrap="nowrap" justify={sidebar === 'icons' ? 'center' : 'space-between'}>
                     <Menu position="top-start" floatingStrategy="fixed" withinPortal>
@@ -311,8 +391,8 @@ export function ModernLayout() {
                       </Tooltip>
                     )}
                   </Group>
-                </Box>
-                {sidebar === 'wide' && (
+                </Box>}
+                {!workspace && sidebar === 'wide' && (
                   <div className={classes.resizeHandle} role="separator" tabIndex={0}
                     aria-label={ru ? 'Ширина бокового меню' : 'Sidebar width'}
                     aria-orientation="vertical" aria-valuemin={160} aria-valuemax={320} aria-valuenow={width}
@@ -336,12 +416,17 @@ export function ModernLayout() {
                 )}
               </Flex>
             )}
-            {isInChat && <Box w={104} p="xs" style={{ minHeight: 0 }}><ChatSections /></Box>}
+            {chatSectionsInShell && <Box w={104} p="xs" style={{ minHeight: 0 }}><ChatSections /></Box>}
           </Flex>
         </AppShell.Navbar>
 
-        <AppShell.Main className={classes.main}>
-          <FaraRouters dashboard={<Dashboard paths={appLinks.flatMap(({ to, links }) => to ? [to, ...links] : links)} />} />
+        <AppShell.Main className={classes.main} data-fara-print={workspace ? 'main' : undefined}>
+          {workspace && <FaraPrint count={12} />}
+          <FaraRouters
+            workspaceEnabled={workspace}
+            workspaceModels={appLinks.flatMap(({ links }) => links.map(link => link.split('?')[0].slice(1)))}
+            dashboard={<Dashboard paths={appLinks.flatMap(({ to, links }) => to ? [to, ...links] : links)} />}
+          />
         </AppShell.Main>
 
         {/* Сюда порталом рендерит LayoutAside; закрытая — нулевой

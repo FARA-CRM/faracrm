@@ -15,14 +15,14 @@ import { useDisclosure } from '@mantine/hooks';
 import { notifications } from '@mantine/notifications';
 import { IconCopy } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { useCopyMutation } from '@/services/api/crudApi';
-import { FormFieldsContext } from './FormContext';
+import { FormFieldsContext, useFormRecordId } from './FormContext';
 
 export function CopyRecordButton() {
   const { t } = useTranslation('common');
   const navigate = useNavigate();
-  const { id } = useParams<{ id: string }>();
+  const id = useFormRecordId();
   const { model } = useContext(FormFieldsContext);
   const [copyRecord, { isLoading }] = useCopyMutation();
   // Копия создаётся сразу, отменить её нельзя — спрашиваем перед запросом

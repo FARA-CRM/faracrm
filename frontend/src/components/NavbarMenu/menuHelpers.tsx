@@ -149,6 +149,13 @@ function extractVisibility(cfg: VisibilityProps): VisibilityProps {
   };
 }
 
+export function modelMenuLabel(modelName: string) {
+  return {
+    label: modelLabels[modelName] || formatModelName(modelName),
+    labelKey: `${modelNamespace(modelName)}:menu.${modelName}`,
+  };
+}
+
 function resolveModelMenuItem(
   modelName: string,
   vis: VisibilityProps,
@@ -159,13 +166,11 @@ function resolveModelMenuItem(
     );
     return null;
   }
-  const namespace = modelNamespace(modelName);
   return {
     type: 'simple',
     id: `menu_${modelName}`,
     to: `/${modelName}`,
-    label: modelLabels[modelName] || formatModelName(modelName),
-    labelKey: `${namespace}:menu.${modelName}`,
+    ...modelMenuLabel(modelName),
     ...vis,
   };
 }

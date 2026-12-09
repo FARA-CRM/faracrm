@@ -29,7 +29,8 @@ export default function App() {
               настройки текущей компании (Company.favicon_id / Company.app_title).
               Должен жить внутри <Provider>, т.к. использует RTK Query. */}
           <BrandingHead />
-          <BrowserRouter>
+          {/* Отложенные переходы управляются в FaraRouters. */}
+          <BrowserRouter useTransitions={false}>
             <AccountLanguageGate>
               <Layout />
             </AccountLanguageGate>

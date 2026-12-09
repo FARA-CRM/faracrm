@@ -21,6 +21,12 @@
   position: relative;
 }
 
+.sections {
+  flex: 0 0 88px;
+  min-height: 0;
+  overflow: hidden;
+}
+
 .sidebar {
   width: 320px;
   min-width: 280px;
@@ -35,6 +41,7 @@
    белый холст на широком экране слепит. */
 .chatArea {
   flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -104,4 +111,60 @@
   .chatArea.hidden {
     display: none;
   }
+}
+
+.container[data-embedded] {
+  gap: 0;
+  padding-bottom: 0;
+}
+
+.container[data-embedded] .sidebar {
+  position: static;
+  width: var(--chat-list-width);
+  min-width: 0;
+  max-width: none;
+}
+
+.container[data-embedded] .chatArea {
+  min-width: 0;
+  border: 0;
+  border-radius: 0;
+  width: auto;
+}
+
+.container[data-embedded] .hidden {
+  display: none;
+}
+
+.container[data-embedded] .sidebar:has(+ .chatArea.hidden) {
+  width: 100%;
+}
+
+.listDivider {
+  display: grid;
+  place-items: center;
+  flex: 0 0 12px;
+  position: relative;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.listDivider::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  width: 1px;
+  background: var(--mantine-color-default-border);
+}
+
+.listDivider svg {
+  position: relative;
+  height: 24px;
+  background: var(--mantine-color-default-hover);
+  border-radius: var(--mantine-radius-xl);
+}
+
+.listDivider:hover::before,
+.listDivider:focus-visible::before {
+  background: var(--mantine-primary-color-filled);
 }
