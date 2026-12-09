@@ -104,6 +104,8 @@ interface ChatMessagesProps {
   onChatUpdate?: (updatedChat: Partial<Chat>) => void;
   onMarkUnread?: () => void;
   showDeletedMessages?: boolean;
+  connectorId?: number;
+  connectorNames?: ReadonlyMap<number, string>;
 }
 
 export function ChatMessages({
@@ -112,6 +114,8 @@ export function ChatMessages({
   onChatUpdate,
   onMarkUnread,
   showDeletedMessages = false,
+  connectorId,
+  connectorNames,
 }: ChatMessagesProps) {
   const { t } = useTranslation('chat');
 
@@ -164,11 +168,13 @@ export function ChatMessages({
     opened: boolean;
   } | null>(null);
 
-  const { data, isLoading, error, refetch } = useGetChatMessagesQuery(
-    showDeletedMessages
-      ? { chatId: chat.id, limit: 50, includeDeleted: true }
-      : { chatId: chat.id, limit: 50 }
-  );
+  const { currentData: data, isFetching, error, refetch } = useGetChatMessagesQuery({
+    chatId: chat.id,
+    limit: 50,
+    ...(showDeletedMessages && { includeDeleted: true }),
+    ...(connectorId != null && { connectorId }),
+  });
+  const isLoading = isFetching && !data;
   const { data: chatsData } = useGetChatsQuery({ limit: 100 });
 
   const [deleteMessage] = useDeleteMessageMutation();
@@ -200,7 +206,7 @@ export function ChatMessages({
         }
       }, 0);
     }
-  }, [isLoading, chat.id]);
+  }, [isLoading, chat.id, connectorId]);
 
   useEffect(() => {
     const handleClick = () => setContextMenu(null);
@@ -757,7 +763,7 @@ export function ChatMessages({
                                       ? undefined
                                       : 'dimmed'
                                   }
-                                  title={message.connector_type}
+                                  title={connectorNames?.get(message.connector_id ?? 0) ?? message.connector_type}
                                   style={{
                                     display: 'inline-flex',
                                     alignItems: 'center',
@@ -848,7 +854,7 @@ export function ChatMessages({
                                 <Text
                                   component="span"
                                   c="dimmed"
-                                  title={message.connector_type}
+                                  title={connectorNames?.get(message.connector_id ?? 0) ?? message.connector_type}
                                   style={{
                                     display: 'inline-flex',
                                     alignItems: 'center',
