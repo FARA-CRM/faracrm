@@ -26,8 +26,7 @@ import { IncomingCallCard } from '@/fara_telephony/IncomingCallCard';
 import { SipErrorBoundary, SipPhoneButton } from '@/fara_sip_phone';
 import { NotificationListener } from '@/components/NotificationToast/NotificationToast';
 import { AppLauncher } from './AppLauncher';
-import { HorizontalMenu } from './HorizontalMenu';
-import { MobileSubmenuDrawer } from './MobileSubmenuDrawer';
+import { SectionNavigation } from './SectionNavigation';
 import { ChatSections } from '@/fara_chat/components/ChatSections';
 import classes from './ModernLayout.module.css';
 import { useSelector } from 'react-redux';
@@ -42,6 +41,7 @@ export function ModernLayout() {
   const [chatSidebarCollapsed, setChatSidebarCollapsed] = useState(false);
   const location = useLocation();
   const isMobile = useMediaQuery('(max-width: 768px)');
+  const compactNavigation = useMediaQuery('(max-width: 960px)');
   const { t } = useTranslation('workspace');
 
   const session = useSelector((state: any) => state.auth.session);
@@ -83,10 +83,11 @@ export function ModernLayout() {
   // Определяем активную группу по текущему URL
   useEffect(() => {
     const currentPath = location.pathname;
+    const matches = (path: string) => currentPath === path || currentPath.startsWith(path + '/');
 
     // Находим группу, которая содержит текущий путь
     for (const group of menuItems) {
-      if (group.to && currentPath.startsWith(group.to)) {
+      if (group.to && matches(group.to)) {
         setActiveGroup(group);
         return;
       }
@@ -94,14 +95,14 @@ export function ModernLayout() {
         for (const submenu of group.submenus) {
           if (
             'to' in submenu &&
-            currentPath.startsWith(submenu.to.split('?')[0])
+            matches(submenu.to.split('?')[0])
           ) {
             setActiveGroup(group);
             return;
           }
           if ('submenus' in submenu) {
             for (const sub of submenu.submenus) {
-              if (currentPath.startsWith(sub.to.split('?')[0])) {
+              if (matches(sub.to.split('?')[0])) {
                 setActiveGroup(group);
                 return;
               }
@@ -110,7 +111,8 @@ export function ModernLayout() {
         }
       }
     }
-  }, [location.pathname]);
+    setActiveGroup(null);
+  }, [location.pathname, menuItems]);
 
   // Проверяем, находимся ли мы в чате (нужен боковой sidebar).
   //
@@ -193,14 +195,9 @@ export function ModernLayout() {
             )}
 
             {/* Горизонтальное меню — только tablet+ */}
-            <Box
-              visibleFrom="md"
-              style={{ flex: 1, overflow: 'hidden', minWidth: 0 }}>
-              <HorizontalMenu activeGroup={activeGroup} />
+            <Box style={{ flex: 1, minWidth: 0 }}>
+              <SectionNavigation activeGroup={activeGroup} mobile={!!isMobile} compact={!!compactNavigation} />
             </Box>
-
-            {/* Спейсер для mobile (когда нет HorizontalMenu) */}
-            <Box hiddenFrom="md" style={{ flex: 1 }} />
 
             {/* Правая часть */}
             <Group
@@ -208,11 +205,6 @@ export function ModernLayout() {
               px={{ base: 'xs', sm: 'md' }}
               gap={{ base: 4, sm: 'sm' } as any}
               style={{ flexShrink: 0 }}>
-              {/* Кнопка подменю активной группы — только мобила
-                  (на десктопе подменю показывается в HorizontalMenu) */}
-              <Box hiddenFrom="md">
-                <MobileSubmenuDrawer activeGroup={activeGroup} />
-              </Box>
               {/* Иконки модулей (registerHeaderAction): студия и т.п. */}
               {headerActions.map(([key, Action]) => (
                 <Action key={key} />

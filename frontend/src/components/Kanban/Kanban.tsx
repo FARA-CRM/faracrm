@@ -488,7 +488,7 @@ export function Kanban<T extends FaraRecord>({
   // ViewWrapper, вне его — над доской.
   const columnConfig = useColumnConfig(model, fields, 'kanban');
   const { data: allFields } = useGetFieldsQuery(model);
-  const headerSlot = useHeaderSlot();
+  const headerSlot = useHeaderSlot(model);
   const [fieldsOpen, setFieldsOpen] = useState(false);
 
   // Записать выбор при размонтировании, если меню закрыть не успели.
