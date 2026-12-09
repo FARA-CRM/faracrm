@@ -21,6 +21,7 @@ import classes from './Toolbar.module.css';
 export const Toolbar = ({
   model,
   id,
+  embedded = false,
   isCreateForm,
   // fieldsClient,
   parentFieldName,
@@ -35,6 +36,7 @@ export const Toolbar = ({
 }: {
   model: string;
   id?: string;
+  embedded?: boolean;
   isCreateForm: boolean;
   // fieldsClient: Field[];
   parentFieldName?: string;
@@ -85,7 +87,7 @@ export const Toolbar = ({
   );
 
   // Не показываем ViewSwitcher если это модальная форма или вложенная форма
-  const showViewSwitcher = !modalClose && !parentForm;
+  const showViewSwitcher = !embedded && !modalClose && !parentForm;
 
   // Показываем панели (активности, сообщения, вложения) для существующих записей
   const showPanels =
