@@ -1,2 +1,4 @@
 # Вендоренные оффлайн-ассеты Swagger UI / ReDoc — не учитывать в статистике языков GitHub
 backend/base/system/swagger_offlain/static/** linguist-vendored
+
+docker/pg-upgrade/*.sh text eol=lf
