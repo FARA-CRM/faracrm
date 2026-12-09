@@ -86,7 +86,6 @@ async def chat_webhook(
             return PlainTextResponse("OK", status_code=HTTP_200_OK)
 
         payload = json.loads(data)
-        logger.info("Chat webhook raw data: %s", payload)
 
     except json.JSONDecodeError as e:
         logger.error("Chat webhook: Invalid JSON: %s", e)
@@ -114,5 +113,14 @@ async def chat_webhook(
     # вернула str, отдаём его как PlainTextResponse; dict — как раньше, JSON.
     if isinstance(result, str):
         return PlainTextResponse(result, status_code=HTTP_200_OK)
+
+    callback = payload.get("callback_query")
+    if (
+        connector.type == "telegram"
+        and isinstance(callback, dict)
+        and isinstance(callback.get("id"), str)
+        and req.headers.get("X-Telegram-Bot-Api-Secret-Token")
+    ):
+        result = {"method": "answerCallbackQuery", "callback_query_id": callback["id"]}
 
     return JSONResponse(content=result, status_code=HTTP_200_OK)

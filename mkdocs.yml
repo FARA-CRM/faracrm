@@ -209,3 +209,4 @@ nav:
       - Создание нового модуля: guides/new-module.md
       - WebSocket — события в реальном времени: guides/websocket.md
       - Деплой и proxy: guides/deploy.md
+      - Генерация видео: guides/video-generation.md

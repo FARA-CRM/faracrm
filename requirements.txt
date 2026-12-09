@@ -3,12 +3,13 @@ aioimaplib==2.0.1
 aiomysql==0.3.2
 aiosmtplib==5.1.2
 asyncpg==0.31.0
+cryptography==51.0.1
 docxtpl==0.20.2
 fastapi==0.141.1
 fpdf2==2.8.9
 # hachoir==3.4.0 # нужен для сторис в телеграм маркетинге
 httptools==0.8.0
-httpx==0.28.1
+httpx[socks]==0.28.1
 openpyxl==3.1.5
 phonenumbers==9.0.37
 Pillow==12.1.0

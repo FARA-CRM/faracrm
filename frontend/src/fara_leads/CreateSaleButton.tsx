@@ -1,3 +1,4 @@
+import { useFormRecordId } from '@/components/Form/FormContext';
 /**
  * Кнопка «Создать продажу» в тулбаре формы лида — ручной путь той же
  * механики, что автосоздание по стадии-триггеру (POST /leads/{id}/create_sale).
@@ -15,14 +16,14 @@ import { Button, Menu } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { IconShoppingCartPlus } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { useSearchQuery } from '@/services/api/crudApi';
 import { useCreateSaleFromLeadMutation } from './leadsApi';
 
 export function CreateSaleButton() {
   const { t } = useTranslation('leads');
   const navigate = useNavigate();
-  const { id } = useParams<{ id: string }>();
+  const id = useFormRecordId();
   const [createSale, { isLoading }] = useCreateSaleFromLeadMutation();
   const { data } = useSearchQuery({
     model: 'sale_funnel',

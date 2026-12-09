@@ -1,6 +1,7 @@
 # Copyright 2025 FARA CRM
 # Chat module - Telegram strategy
 
+import base64
 import json
 import logging
 import re
@@ -9,8 +10,10 @@ from typing import TYPE_CHECKING, Any, Tuple
 import httpx
 
 from ...attachments.models.attachments import Attachment
+from backend.base.crm.chat.recordings import encode_recording
 from backend.base.crm.chat.strategies.strategy import ChatStrategyBase
 from .adapter import TelegramMessageAdapter
+from ..transport import parse_proxy_url
 
 if TYPE_CHECKING:
     from backend.project_setup import ChatConnector
@@ -41,16 +44,140 @@ class TelegramStrategy(ChatStrategyBase):
     BASE_API_URL = "https://api.telegram.org"
     TIMEOUT = 30.0
 
+    def message_chat_scope(self, adapter: TelegramMessageAdapter) -> str | None:
+        return str(adapter.chat_id) if adapter.chat_id else None
+
+    def _client(self, connector: "ChatConnector") -> httpx.AsyncClient:
+        proxy = parse_proxy_url(getattr(connector, "telegram_proxy_url", None))
+        return httpx.AsyncClient(timeout=self.TIMEOUT, proxy=proxy)
+
+    async def test_connection(self, connector: "ChatConnector") -> dict:
+        try:
+            async with self._client(connector) as client:
+                account = await self._profile_request(
+                    client, connector, "getMe"
+                )
+            if (
+                not isinstance(account, dict)
+                or account.get("is_bot") is not True
+            ):
+                raise ValueError("Unexpected Telegram account")
+        except (httpx.HTTPError, ValueError, ImportError):
+            return {"ok": False, "message": "Telegram API connection failed"}
+        return {
+            "ok": True,
+            "message": "Telegram API connected",
+            "details": {
+                "username": account.get("username"),
+                "id": account.get("id"),
+            },
+        }
+
     def _get_api_url(self, connector: "ChatConnector", method: str) -> str:
         """Формирует URL для API запроса."""
         token = f"bot{connector.access_token}"
-        base_url = connector.connector_url or self.BASE_API_URL
+        base_url = (connector.connector_url or self.BASE_API_URL).rstrip("/")
         return f"{base_url}/{token}/{method}"
+
+    async def _profile_request(self, client, connector, method, **kwargs):
+        response = await client.post(
+            self._get_api_url(connector, method), **kwargs
+        )
+        result = response.json()
+        if (
+            not response.is_success
+            or not isinstance(result, dict)
+            or not result.get("ok")
+            or "result" not in result
+        ):
+            raise ValueError("Telegram rejected the profile request")
+        return result["result"]
+
+    async def get_bot_profile(self, connector):
+        async with self._client(connector) as client:
+            info = await self._profile_request(client, connector, "getMe")
+            if info.get("is_bot") is not True or not isinstance(
+                info.get("id"), int
+            ):
+                raise ValueError("Invalid bot identity")
+            description = await self._profile_request(
+                client, connector, "getMyDescription"
+            )
+            avatar = await self._get_bot_avatar(client, connector, info["id"])
+            return {
+                **info,
+                "description": description.get("description"),
+                "avatar_url": avatar,
+            }
+
+    async def _get_bot_avatar(self, client, connector, account_id: int):
+        """Return a thumbnail without exposing a URL containing the bot token."""
+        try:
+            profile = await self._profile_request(
+                client,
+                connector,
+                "getUserProfilePhotos",
+                json={"user_id": account_id, "limit": 1},
+            )
+            if not profile.get("photos") or not profile["photos"][0]:
+                return None
+            thumb = profile["photos"][0][0]
+            file = await self._profile_request(
+                client,
+                connector,
+                "getFile",
+                json={"file_id": thumb["file_id"]},
+            )
+            if not file.get("file_path") or file.get("file_size", 0) > 262_144:
+                return None
+            response = await client.get(
+                self._get_file_url(connector, file["file_path"])
+            )
+            if not response.is_success or not response.content.startswith(
+                b"\xff\xd8\xff"
+            ):
+                return None
+            if len(response.content) > 262_144:
+                return None
+            return "data:image/jpeg;base64," + base64.b64encode(
+                response.content
+            ).decode("ascii")
+        except (
+            httpx.HTTPError,
+            ValueError,
+            TypeError,
+            KeyError,
+            AttributeError,
+        ):
+            return None
+
+    async def update_bot_description(self, connector, description: str):
+        async with self._client(connector) as client:
+            await self._profile_request(
+                client,
+                connector,
+                "setMyDescription",
+                json={"description": description},
+            )
+
+    async def update_bot_avatar(self, connector, content: bytes):
+        async with self._client(connector) as client:
+            await self._profile_request(
+                client,
+                connector,
+                "setMyProfilePhoto",
+                data={
+                    "photo": json.dumps(
+                        {"type": "static", "photo": "attach://avatar"}
+                    )
+                },
+                files={"avatar": ("avatar.jpg", content, "image/jpeg")},
+            )
 
     def _get_file_url(self, connector: "ChatConnector", file_path: str) -> str:
         """Формирует URL для скачивания файла."""
         token = f"bot{connector.access_token}"
-        base_url = connector.connector_url or self.BASE_API_URL
+        base_url = (connector.connector_url or self.BASE_API_URL).rstrip("/")
         return f"{base_url}/file/{token}/{file_path}"
 
     async def get_or_generate_token(
@@ -73,11 +200,11 @@ class TelegramStrategy(ChatStrategyBase):
 
         payload = {
             "url": connector.webhook_url,
-            "allowed_updates": json.dumps(["message"]),
-            "drop_pending_updates": True,
+            "allowed_updates": json.dumps(["message", "callback_query"]),
+            "drop_pending_updates": False,
         }
 
-        async with httpx.AsyncClient(timeout=self.TIMEOUT) as client:
+        async with self._client(connector) as client:
             response = await client.post(url, data=payload)
             result = response.json()
 
@@ -103,9 +230,9 @@ class TelegramStrategy(ChatStrategyBase):
         """
         url = self._get_api_url(connector, "deleteWebhook")
 
-        payload = {"drop_pending_updates": True}
+        payload = {"drop_pending_updates": False}
 
-        async with httpx.AsyncClient(timeout=self.TIMEOUT) as client:
+        async with self._client(connector) as client:
             response = await client.post(url, data=payload)
             result = response.json()
 
@@ -130,7 +257,7 @@ class TelegramStrategy(ChatStrategyBase):
         """
         url = self._get_api_url(connector, "getWebhookInfo")
 
-        async with httpx.AsyncClient(timeout=self.TIMEOUT) as client:
+        async with self._client(connector) as client:
             response = await client.get(url)
             result = response.json()
 
@@ -151,6 +278,8 @@ class TelegramStrategy(ChatStrategyBase):
         recipients_ids: list | None = None,
         thread_message_id: str | None = None,
         attachments: list | None = None,
+        *,
+        reply_markup: dict | None = None,
     ) -> Tuple[str, str]:
         """
         Отправить текстовое сообщение в Telegram.
@@ -180,8 +309,10 @@ class TelegramStrategy(ChatStrategyBase):
             "chat_id": str(chat_id),
             "text": clean_text,
         }
+        if reply_markup:
+            payload["reply_markup"] = json.dumps(reply_markup)
 
-        async with httpx.AsyncClient(timeout=self.TIMEOUT) as client:
+        async with self._client(connector) as client:
             response = await client.post(url, data=payload)
             result = response.json()
 
@@ -208,14 +339,12 @@ class TelegramStrategy(ChatStrategyBase):
         chat_id: str,
         attachment: "Attachment",
         recipients_ids: list | None = None,
+        *,
+        caption: str | None = None,
+        reply_markup: dict | None = None,
     ) -> Tuple[str, str]:
         """
-        Отправить изображение, видео или документ в Telegram.
-
-        Telegram API: sendPhoto / sendVideo / sendDocument
-        https://core.telegram.org/bots/api#sendphoto
-        https://core.telegram.org/bots/api#sendvideo
-        https://core.telegram.org/bots/api#senddocument
+        Отправить вложение, голосовое или видеосообщение в Telegram.
         """
         if not chat_id:
             raise ValueError("Cannot send Telegram file without chat_id")
@@ -223,7 +352,11 @@ class TelegramStrategy(ChatStrategyBase):
         # Определяем метод в зависимости от типа файла
         mimetype = attachment.mimetype or ""
 
-        if mimetype.startswith("image/"):
+        if attachment.is_video_note:
+            method, file_field = "sendVideoNote", "video_note"
+        elif attachment.is_voice:
+            method, file_field = "sendVoice", "voice"
+        elif mimetype.startswith("image/"):
             method = "sendPhoto"
             file_field = "photo"
         elif mimetype.startswith("video/"):
@@ -240,16 +373,29 @@ class TelegramStrategy(ChatStrategyBase):
         file_content = attachment.content
         file_name = attachment.name
 
-        if file_content is None:
+        if not isinstance(file_content, bytes):
+            file_content = await attachment.read_content()
+        if not file_content:
             raise ValueError("Attachment has no content")
+
+        if method == "sendVideoNote":
+            file_content = await encode_recording(file_content, video=True)
+            file_name, mimetype = "video-note.mp4", "video/mp4"
+        elif method == "sendVoice" and mimetype != "audio/ogg":
+            file_content = await encode_recording(file_content, video=False)
+            file_name, mimetype = "voice.ogg", "audio/ogg"
 
         # Формируем multipart data
         files = {
             file_field: (file_name, file_content, mimetype),
         }
         data = {"chat_id": str(chat_id)}
+        if caption:
+            data["caption"] = caption
+        if reply_markup:
+            data["reply_markup"] = json.dumps(reply_markup)
 
-        async with httpx.AsyncClient(timeout=self.TIMEOUT) as client:
+        async with self._client(connector) as client:
             response = await client.post(url, data=data, files=files)
             result = response.json()
 
@@ -269,6 +415,42 @@ class TelegramStrategy(ChatStrategyBase):
 
             return message_id, str(chat_id)
 
+    async def edit_catalog_preview(self, connector, chat_key, message_key, attachment, caption, keyboard):
+        media_type = "video" if attachment.mimetype == "video/mp4" else "photo"
+        form = {
+            "chat_id": chat_key, "message_id": message_key,
+            "media": json.dumps({"type": media_type, "media": "attach://preview", "caption": caption}),
+            "reply_markup": json.dumps({"inline_keyboard": keyboard}),
+        }
+        files = {"preview": (attachment.name, attachment.content, attachment.mimetype)}
+        async with httpx.AsyncClient(timeout=self.TIMEOUT) as client:
+            response = await client.post(self._get_api_url(connector, "editMessageMedia"), data=form, files=files)
+        response.raise_for_status()
+        if not response.json().get("ok"):
+            raise ValueError("Telegram did not acknowledge the preview update")
+
+    async def chat_send_video_note(
+        self, connector, chat_id: str, attachment: "Attachment", *, length: int | None = 640,
+    ) -> str:
+        """Send an already prepared square MP4 as a Telegram video note."""
+        if not chat_id or not attachment.content:
+            raise ValueError("Video note requires a chat and file")
+        fields = {"chat_id": str(chat_id)}
+        if length is not None:
+            fields["length"] = str(length)
+        async with httpx.AsyncClient(timeout=self.TIMEOUT) as client:
+            response = await client.post(
+                self._get_api_url(connector, "sendVideoNote"),
+                data=fields,
+                files={"video_note": (attachment.name, attachment.content, "video/mp4")},
+            )
+            response.raise_for_status()
+            body = response.json()
+        message_id = (body.get("result") or {}).get("message_id")
+        if not body.get("ok") or not isinstance(message_id, int):
+            raise ValueError("Telegram did not confirm the video note")
+        return str(message_id)
+
     async def get_file_path(
         self, connector: "ChatConnector", file_id: str
     ) -> str:
@@ -285,7 +467,7 @@ class TelegramStrategy(ChatStrategyBase):
 
         params = {"file_id": file_id}
 
-        async with httpx.AsyncClient(timeout=self.TIMEOUT) as client:
+        async with self._client(connector) as client:
             response = await client.get(url, params=params)
             result = response.json()
 
@@ -325,7 +507,7 @@ class TelegramStrategy(ChatStrategyBase):
         # Скачиваем файл
         download_url = self._get_file_url(connector, file_path)
 
-        async with httpx.AsyncClient(timeout=self.TIMEOUT) as client:
+        async with self._client(connector) as client:
             response = await client.get(download_url)
 
             if response.status_code != 200:
@@ -346,4 +528,27 @@ class TelegramStrategy(ChatStrategyBase):
         self, connector: "ChatConnector", raw_message: dict
     ) -> TelegramMessageAdapter:
         """Создать адаптер для сообщения Telegram."""
+        callback = raw_message.get("callback_query", {})
+        data = callback.get("data", "")
+        match = re.fullmatch(r"moroz:(story|bundle):([1-9][0-9]{0,18}):([a-z0-9][a-z0-9-]{0,31})", data)
+        receipt = re.fullmatch(r"moroz:receipt:([1-9][0-9]{0,18})", data)
+        if match or receipt:
+            source = callback.get("message", {})
+            chat = source.get("chat", {})
+            author = callback.get("from", {})
+            if (chat.get("type") == "private" and chat.get("id") == author.get("id")
+                    and not author.get("is_bot") and callback.get("id") and source.get("date")):
+                if receipt:
+                    order_id, text = receipt[1], "/receipt"
+                else:
+                    action, order_id, code = match.groups()
+                    text = f"/{action} {code}"
+                raw_message = {
+                    "moroz_callback_order": int(order_id),
+                    "message": {
+                        "message_id": f"callback:{callback['id']}",
+                        "from": author, "chat": chat, "date": source["date"],
+                        "text": text,
+                    },
+                }
         return TelegramMessageAdapter(connector, raw_message)

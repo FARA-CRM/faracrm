@@ -1,6 +1,6 @@
-import { useState } from 'react';
-import { Box, Text, SimpleGrid, UnstyledButton, Portal } from '@mantine/core';
-import { IconApps } from '@tabler/icons-react';
+import { useState, type ReactNode } from 'react';
+import { Box, Drawer, NavLink, Stack, Text, SimpleGrid, UnstyledButton, Portal } from '@mantine/core';
+import { IconApps, IconMenu2 } from '@tabler/icons-react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { MenuGroup, MenuCategory, MenuSimple } from '@config/menuData';
@@ -9,10 +9,14 @@ import classes from './AppLauncher.module.css';
 interface AppLauncherProps {
   items: MenuGroup[];
   onSelectGroup: (group: MenuGroup) => void;
+  compact?: boolean;
+  trigger?: ReactNode;
+  triggerClassName?: string;
 }
 
-export function AppLauncher({ items, onSelectGroup }: AppLauncherProps) {
+export function AppLauncher({ items, onSelectGroup, compact = false, trigger, triggerClassName }: AppLauncherProps) {
   const [opened, setOpened] = useState(false);
+  const [kiosk, setKiosk] = useState(false);
   const { t } = useTranslation();
   const navigate = useNavigate();
 
@@ -54,6 +58,7 @@ export function AppLauncher({ items, onSelectGroup }: AppLauncherProps) {
     // Закрываем только если кликнули на backdrop, а не на контент
     if (e.target === e.currentTarget) {
       setOpened(false);
+      setKiosk(false);
     }
   };
 
@@ -61,20 +66,37 @@ export function AppLauncher({ items, onSelectGroup }: AppLauncherProps) {
     <>
       {/* Кнопка открытия лаунчера */}
       <UnstyledButton
-        className={classes.launcherButton}
+        className={triggerClassName ?? classes.launcherButton}
         onClick={() => setOpened(true)}
-        aria-label="Open app launcher">
-        <IconApps size={24} />
+        aria-label={compact || trigger ? t('common:applications', 'Приложения') : "Open app launcher"}
+        aria-expanded={opened}>
+        {trigger ?? (compact ? <IconMenu2 size={24} /> : <IconApps size={24} />)}
       </UnstyledButton>
 
-      {/* Fullscreen overlay с приложениями */}
-      {opened && (
+      {compact && (
+        <Drawer opened={opened} onClose={() => setOpened(false)} size="xs"
+          title={t('common:applications', 'Приложения')}>
+          <Stack gap={4}>
+            {items.map(({ Icon, ...group }) => (
+              <NavLink key={group.id} component="button" type="button"
+                label={group.labelKey ? t(group.labelKey, { defaultValue: group.label }) : group.label}
+                leftSection={<Icon size={20} />}
+                onClick={() => handleGroupClick({ ...group, Icon })} />
+            ))}
+            <NavLink component="button" type="button"
+              label={t('common:kioskMenu', 'Киоск приложений')}
+              leftSection={<IconApps size={20} />}
+              onClick={() => { setOpened(false); setKiosk(true); }} />
+          </Stack>
+        </Drawer>
+      )}
+      {((opened && !compact) || kiosk) && (
         <Portal>
           <Box className={classes.overlay} onClick={handleBackdropClick}>
             {/* Та же иконка-кнопка для закрытия — в верхнем левом углу поверх overlay */}
             <UnstyledButton
               className={classes.overlayToggle}
-              onClick={() => setOpened(false)}
+              onClick={() => { setOpened(false); setKiosk(false); }}
               aria-label="Close app launcher">
               <IconApps size={24} />
             </UnstyledButton>
@@ -97,7 +119,7 @@ export function AppLauncher({ items, onSelectGroup }: AppLauncherProps) {
                     <UnstyledButton
                       key={group.id}
                       className={classes.appCard}
-                      onClick={() => handleGroupClick(group)}>
+                      onClick={() => { setKiosk(false); handleGroupClick(group); }}>
                       <Box className={classes.iconWrapper}>
                         <Icon size={56} stroke={1.5} />
                       </Box>

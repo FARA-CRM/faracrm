@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { Layout } from '@/layout/Layout';
 import { theme } from './theme';
 import { ApiErrorModal } from './components/ErrorModal/ErrorModal';
+import { AccountLanguageGate } from './components/LanguageSelector/AccountLanguageGate';
 import { BrandingHead } from './components/BrandingHead';
 // import { ApiErrorModal } from './components/ErrorModal';
 
@@ -28,8 +29,11 @@ export default function App() {
               настройки текущей компании (Company.favicon_id / Company.app_title).
               Должен жить внутри <Provider>, т.к. использует RTK Query. */}
           <BrandingHead />
-          <BrowserRouter>
-            <Layout />
+          {/* Отложенные переходы управляются в FaraRouters. */}
+          <BrowserRouter useTransitions={false}>
+            <AccountLanguageGate>
+              <Layout />
+            </AccountLanguageGate>
             <ApiErrorModal />
           </BrowserRouter>
         </Provider>

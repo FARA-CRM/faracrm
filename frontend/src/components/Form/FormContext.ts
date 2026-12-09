@@ -1,3 +1,4 @@
+import { useParams } from 'react-router-dom';
 import { createFormContext } from '@mantine/form';
 import { FaraRecord, GetFormField } from '@/services/api/crudTypes';
 import { createContext, useContext, Dispatch, SetStateAction } from 'react';
@@ -8,6 +9,8 @@ export const [FormProvider, useFormContext] = createFormContext<FaraRecord>();
 // Объединённый контекст для полей и модели
 export interface FormFieldsContextType {
   model: string;
+  embeddedRecordId?: string;
+  compactLayout?: boolean;
   fields: Record<string, GetFormField>;
   /** Подписи полей из разметки формы: имя → подпись */
   labels?: Record<string, string>;
@@ -30,3 +33,14 @@ export const FormFieldsContext = createContext<FormFieldsContextType>({
 
 // Хук для получения данных из контекста
 export const useFormFields = () => useContext(FormFieldsContext);
+
+export function useFormRecordId() {
+  const { embeddedRecordId } = useFormFields();
+  const { id } = useParams<{ id: string }>();
+  return embeddedRecordId ?? id;
+}
+
+export const FormSectionPreferencesContext = createContext<{
+  isOpen: (section: string, defaultOpened: boolean) => boolean;
+  setOpen: (section: string, open: boolean) => void;
+} | null>(null);

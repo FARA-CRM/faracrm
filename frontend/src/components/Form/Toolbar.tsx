@@ -21,6 +21,9 @@ import classes from './Toolbar.module.css';
 export const Toolbar = ({
   model,
   id,
+  embedded,
+  hideViewSwitcher,
+  hideRecordNavigation,
   isCreateForm,
   // fieldsClient,
   parentFieldName,
@@ -31,10 +34,15 @@ export const Toolbar = ({
   onCreated,
   actions,
   activePanel,
+  openedPanels,
+  recordTitle,
   onTogglePanel,
 }: {
   model: string;
   id?: string;
+  embedded?: boolean;
+  hideViewSwitcher?: boolean;
+  hideRecordNavigation?: boolean;
   isCreateForm: boolean;
   // fieldsClient: Field[];
   parentFieldName?: string;
@@ -45,6 +53,8 @@ export const Toolbar = ({
   onCreated?: (record: FaraRecord) => void;
   actions?: ReactNode;
   activePanel?: PanelType;
+  openedPanels?: PanelType[];
+  recordTitle?: string;
   onTogglePanel?: (panel: PanelType) => void;
 }) => {
   const { t } = useTranslation('common');
@@ -85,7 +95,7 @@ export const Toolbar = ({
   );
 
   // Не показываем ViewSwitcher если это модальная форма или вложенная форма
-  const showViewSwitcher = !modalClose && !parentForm;
+  const showViewSwitcher = !embedded && !modalClose && !parentForm;
 
   // Показываем панели (активности, сообщения, вложения) для существующих записей
   const showPanels =
@@ -98,18 +108,20 @@ export const Toolbar = ({
 
   // Раскладка блоков nav / base / custom / views — Toolbar.module.css
   return (
-    <div className={classes.toolbar}>
+    <div className={classes.toolbar} data-record-card={recordTitle ? true : undefined} data-compact={hideViewSwitcher || undefined}>
       <div className={classes.bar}>
         <div className={classes.nav}>
           {/* Навигация по записям: «К списку» и пейджер по выборке, из
             которой открыта форма (без контекста пейджер не рендерится).
             Только у самостоятельной формы — не в попапе и не во вложенной. */}
-          {showViewSwitcher && (
+          {showViewSwitcher && !hideRecordNavigation && (
             <>
               <BackToListButton model={model} />
               <RecordPager />
             </>
           )}
+
+          {recordTitle && <Text component="h1" size="lg" fw={700} className={classes.recordTitle}>{recordTitle}</Text>}
 
           {form.isDirty() ? (
             !!isCreateForm ? (
@@ -154,7 +166,8 @@ export const Toolbar = ({
             <FormPanelsBadges
               resModel={model}
               resId={Number(id)}
-              activePanel={activePanel!}
+              activePanel={activePanel ?? null}
+              openedPanels={openedPanels}
               onToggle={onTogglePanel!}
             />
           )}
@@ -171,10 +184,11 @@ export const Toolbar = ({
           {showModuleButtons && moduleButtons.map((Ext, i) => <Ext key={i} />)}
         </div>
 
-        {showViewSwitcher && (
+        {showViewSwitcher && !hideViewSwitcher && (
           <div className={classes.views}>
             <ViewSwitcher
               value="form"
+              compactOnNarrow={!!recordTitle}
               onChange={handleViewChange}
               availableViews={availableViews}
             />

@@ -23,9 +23,10 @@ const PAGE_SIZE = 80;
 interface AttachmentsPanelProps {
   resModel: string;
   resId: number;
+  readOnly?: boolean;
 }
 
-export function AttachmentsPanel({ resModel, resId }: AttachmentsPanelProps) {
+export function AttachmentsPanel({ resModel, resId, readOnly = false }: AttachmentsPanelProps) {
   const { t } = useTranslation(['common']);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -53,7 +54,7 @@ export function AttachmentsPanel({ resModel, resId }: AttachmentsPanelProps) {
     sort: 'id',
     order: 'desc',
     limit,
-  });
+  }, { refetchOnMountOrArgChange: readOnly });
 
   const [createAttachment, { isLoading: isCreating }] = useCreateMutation();
   const [deleteAttachment] = useDeleteBulkMutation();
@@ -140,7 +141,7 @@ export function AttachmentsPanel({ resModel, resId }: AttachmentsPanelProps) {
 
   return (
     <Stack gap="sm">
-      {/* Upload button */}
+      {!readOnly && <>
       <input
         ref={fileInputRef}
         type="file"
@@ -158,6 +159,7 @@ export function AttachmentsPanel({ resModel, resId }: AttachmentsPanelProps) {
         {t('common:upload', 'Загрузить файл')}
       </Button>
       {progress !== null && <UploadProgress value={progress} />}
+      </>}
 
       {/* Attachment list with AttachmentPreview */}
       {attachments.length === 0 && (
@@ -177,7 +179,7 @@ export function AttachmentsPanel({ resModel, resId }: AttachmentsPanelProps) {
             storage_file_url: att.storage_file_url,
             is_voice: att.is_voice,
           }}
-          onDelete={() => handleDelete(att.id)}
+          onDelete={readOnly ? undefined : () => handleDelete(att.id)}
           onDownload={() => handleDownload(att.id)}
           onClick={
             canViewAttachment(att)

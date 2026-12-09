@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { ReactNode } from 'react';
 import { Menu, Button, rem } from '@mantine/core';
 import {
   IconTrash,
@@ -10,11 +11,19 @@ import { useDeleteBulkMutation } from '@/services/api/crudApi';
 import { FaraRecord, GetListField } from '@/services/api/crudTypes';
 import { MassActionModal } from './MassActionModal';
 
+export type SelectionAction = {
+  label: string;
+  minSelection: number;
+  icon?: ReactNode;
+  run: (records: FaraRecord[]) => void;
+};
+
 export function Actions({
   resource,
   selectedIds,
   fields = [],
   massActions = false,
+  selectionActions,
   onClearSelection,
   onExport,
   onDeleteStart,
@@ -27,6 +36,7 @@ export function Actions({
   fields?: GetListField[];
   /** Показывать ли пункт массового действия. */
   massActions?: boolean;
+  selectionActions?: SelectionAction[];
   onClearSelection?: () => void;
   /** Экспорт выбранных строк в Excel; без колбэка пункта нет. */
   onExport?: () => void;
@@ -35,8 +45,10 @@ export function Actions({
   onDeleteError?: () => void;
 }) {
   const { t } = useTranslation('excel');
+  const { t: common } = useTranslation('common');
   const [deleteBulk] = useDeleteBulkMutation();
   const [massOpen, setMassOpen] = useState(false);
+  const availableActions = selectionActions?.filter(action => selectedIds.length >= action.minSelection) ?? [];
 
   const handleDelete = async () => {
     const count = selectedIds.length;
@@ -63,13 +75,21 @@ export function Actions({
     <>
       <Menu shadow="md" width={220}>
         <Menu.Target>
-          <Button>Actions</Button>
+          <Button variant="light" size="compact-sm">{common('selectionActions')}</Button>
         </Menu.Target>
 
         <Menu.Dropdown>
-          {(massActions || onExport) && (
+          {(massActions || onExport || availableActions.length > 0) && (
             <>
               <Menu.Label>Массовые действия</Menu.Label>
+              {availableActions.map(action => (
+                    <Menu.Item
+                  key={action.label}
+                  leftSection={action.icon}
+                  onClick={() => action.run(selectedIds)}>
+                  {action.label}
+                </Menu.Item>
+              ))}
               {onExport && (
                 <Menu.Item
                   leftSection={

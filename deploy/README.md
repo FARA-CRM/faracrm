@@ -29,6 +29,11 @@ deploy/
 только nginx-reverse-proxy, который терминирует HTTPS и проксирует запросы
 к контейнерам `frontend` и `backend` через docker-сеть основного композа.
 
+Если сервер CRM не может подключиться к Telegram, настройте
+[прокси или отдельный ретранслятор Bot API](telegram-relay/README.md).
+
+[Настройка ЮKassa и статического QR СБП для заказов](order-payments.md).
+
 ## Сценарий деплоя на чистый Ubuntu 24.04
 
 ### 1. DNS

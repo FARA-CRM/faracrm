@@ -55,6 +55,7 @@ async def get_messages(
     limit: int = Query(50, ge=1, le=100),
     before_id: int | None = Query(None),
     include_deleted: int = Query(0, description="Admin: показать удалённые"),
+    connector_id: int | None = Query(None, ge=1),
 ):
     """
     Получить сообщения чата.
@@ -82,6 +83,7 @@ async def get_messages(
         limit=limit,
         before_id=before_id,
         include_deleted=_show_deleted,
+        connector_id=connector_id,
     )
 
     # Watermark есть только у участника; у остальных всё непрочитано.
@@ -108,6 +110,7 @@ async def get_messages(
                 "checksum",
                 "res_id",
                 "is_voice",
+                "is_video_note",
                 "show_preview",
             ],
         )
@@ -146,14 +149,12 @@ async def get_messages(
     # (по времени). Окно выравниваем по самому старому сообщению страницы; если
     # страница неполная — берём последние звонки без нижней границы. messages
     # отсортированы id DESC, поэтому messages[-1] — самое старое сообщение.
-    time_from = None
-    if messages and len(messages) >= limit:
-        oldest = messages[-1].create_datetime
-        time_from = oldest.isoformat() if oldest else None
-    calls = await env.models.call.list_for_chat(
-        env, chat_id, time_from=time_from, limit=limit
-    )
-    result.extend(calls)
+    if connector_id is None:
+        time_from = messages[-1].create_datetime if len(messages) >= limit else None
+        calls = await env.models.call.list_for_chat(
+            env, chat_id, time_from=time_from, limit=limit
+        )
+        result.extend(calls)
 
     return {"data": result}
 

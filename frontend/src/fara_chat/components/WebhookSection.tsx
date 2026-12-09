@@ -31,6 +31,7 @@ import { useDisclosure } from '@mantine/hooks';
 interface WebhookSectionProps {
   /** Название источника для кнопки "Информация от ..." */
   sourceName?: string;
+  showConnectorUrl?: boolean;
 }
 
 /**
@@ -43,6 +44,7 @@ interface WebhookSectionProps {
  */
 export function WebhookSection({
   sourceName = 'сервера',
+  showConnectorUrl = true,
 }: WebhookSectionProps) {
   const { t } = useTranslation('chat');
   const form = useFormContext();
@@ -293,13 +295,15 @@ export function WebhookSection({
           </Button>
         </Group>
 
-        <FormRow cols={1}>
-          <FieldChar
-            name="connector_url"
-            label={t('connector.fields.connectorUrl', 'URL коннектора')}
-            readOnly={isWebhookSet}
-          />
-        </FormRow>
+        {showConnectorUrl && (
+          <FormRow cols={1}>
+            <FieldChar
+              name="connector_url"
+              label={t('connector.fields.connectorUrl', 'URL коннектора')}
+              readOnly={isWebhookSet}
+            />
+          </FormRow>
+        )}
 
         <FormRow cols={2}>
           <FieldChar

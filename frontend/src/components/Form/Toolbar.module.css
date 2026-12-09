@@ -70,3 +70,32 @@
     justify-content: flex-end;
   }
 }
+
+@container (max-width: 767px) {
+  .toolbar[data-compact] .bar {
+    min-height: 36px;
+    padding-block: 0;
+  }
+
+  .toolbar[data-compact] :is(.base, .custom) {
+    flex-basis: auto;
+  }
+}
+
+.toolbar[data-record-card] {
+  flex-shrink: 0;
+  background: var(--mantine-color-body);
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-md);
+}
+
+.toolbar[data-record-card] .nav {
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.recordTitle {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}

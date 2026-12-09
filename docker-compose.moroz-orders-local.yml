@@ -1,0 +1,28 @@
+services:
+  backend:
+    build:
+      dockerfile: docker/moroz-orders-local.Dockerfile
+    environment:
+      AUTH__COOKIE_SECURE: "false"
+      WEB_WORKERS: "1"
+      CRON__CHECK_INTERVAL: "5"
+      FARA_VIDEO_REHEARSAL: "1"
+      FARA_VIDEO_ENCRYPTION_KEY: ${FARA_VIDEO_ENCRYPTION_KEY:-}
+      MOROZ_MINI_APP_TELEGRAM_KEY_HEX: ${MOROZ_MINI_APP_TELEGRAM_KEY_HEX:-}
+      MOROZ_MINI_APP_TELEGRAM_CHANNEL_ID: ${MOROZ_MINI_APP_TELEGRAM_CHANNEL_ID:-}
+      MOROZ_MINI_APP_MAX_KEY_HEX: ${MOROZ_MINI_APP_MAX_KEY_HEX:-}
+      MOROZ_MINI_APP_MAX_CHANNEL_ID: ${MOROZ_MINI_APP_MAX_CHANNEL_ID:-}
+    volumes:
+      - ./tests/fixtures/video-rehearsal.mp4:/run/fara-video/rehearsal.mp4:ro
+      - ./tests/fixtures/video-rehearsal.png:/run/fara-video/rehearsal.png:ro
+    ports: !reset []
+  frontend:
+    ports: !override
+      - "127.0.0.1:8951:80"
+    networks:
+      - default
+      - ingress
+networks:
+  default:
+    internal: true
+  ingress:

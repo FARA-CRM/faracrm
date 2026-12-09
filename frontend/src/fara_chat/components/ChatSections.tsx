@@ -11,15 +11,14 @@ import {
 import { useDeleteBulkMutation, useSearchQuery } from '@/services/api/crudApi';
 import {
   ChatFolder,
-  ChatSection,
   useGetFolderUnreadQuery,
 } from '@/services/api/chat';
 import { useChatFilter } from '../hooks/useChatFilter';
 import { SECTION_META } from '../sections';
+import { NavigationOrderModal } from '@/components/NavigationOrderModal';
 import { FolderModal } from './FolderModal';
 import classes from './ChatSections.module.css';
 
-const SECTIONS = Object.keys(SECTION_META) as ChatSection[];
 
 // Общая папка = без владельца (user_id NULL): её правит только администратор.
 function isShared(folder: ChatFolder): boolean {
@@ -30,6 +29,7 @@ function isShared(folder: ChatFolder): boolean {
 interface TileProps {
   icon: React.ReactNode;
   label: string;
+  title?: string;
   unread?: number;
   active?: boolean;
   className?: string;
@@ -41,6 +41,7 @@ interface TileProps {
 function Tile({
   icon,
   label,
+  title,
   unread = 0,
   active,
   className,
@@ -56,7 +57,8 @@ function Tile({
         type="button"
         className={`${classes.tile} ${className ?? ''}`}
         data-active={active || undefined}
-        title={label}
+        title={title ?? label}
+        aria-label={title}
         onClick={onClick}>
         {icon}
         <span className={classes.label}>{label}</span>
@@ -75,7 +77,8 @@ function Tile({
  */
 export function ChatSections() {
   const { t } = useTranslation('chat');
-  const { filter, open } = useChatFilter();
+  const { filter, open, sectionOrder, hiddenSections, visibleSections, savePreferences } = useChatFilter();
+  const [orderEditorOpen, setOrderEditorOpen] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<ChatFolder | null>(null);
 
@@ -106,12 +109,12 @@ export function ChatSections() {
 
   const handleDelete = (folder: ChatFolder) => {
     deleteBulk({ model: 'chat_folder', ids: [folder.id] });
-    if (filter.folder_id === folder.id) open({ section: 'staff' });
+    if (filter.folder_id === folder.id) open({ section: visibleSections[0] });
   };
 
   return (
     <Box className={classes.rail}>
-      {SECTIONS.map(section => {
+      {visibleSections.map(section => {
         const { Icon, color, label } = SECTION_META[section];
         return (
           <Tile
@@ -179,6 +182,35 @@ export function ChatSections() {
         className={classes.add}
         onClick={() => openEditor(null)}
       />
+
+      <Tile
+        icon={<IconPencil size={20} />}
+        label={t('sectionOrder.edit')}
+        title={t('sectionOrder.editTitle')}
+        onClick={() => setOrderEditorOpen(true)}
+      />
+
+      {orderEditorOpen && (
+        <NavigationOrderModal
+          title={t('sectionOrder.title')}
+          hint={t('sectionOrder.hint')}
+          defaultLabel={t('sectionOrder.default')}
+          items={sectionOrder.map(id => {
+            const { Icon, color, label } = SECTION_META[id];
+            return {
+              id,
+              label: t(`sections.${id}`, label),
+              icon: <Icon size={18} color={`var(--mantine-color-${color}-light-color)`} />,
+            };
+          })}
+          hidden={hiddenSections}
+          onClose={() => setOrderEditorOpen(false)}
+          onSave={(order, hidden) => {
+            savePreferences(order, hidden);
+            setOrderEditorOpen(false);
+          }}
+        />
+      )}
 
       <FolderModal
         opened={modalOpen}

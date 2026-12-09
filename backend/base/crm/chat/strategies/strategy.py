@@ -213,6 +213,14 @@ class ChatStrategyBase(ABC):
             Ответ для провайдера
         """
         try:
+            if payload.get("callback_query") or payload.get("update_type") == "message_callback":
+                for code in env.apps.get_names():
+                    if not env.is_installed(code):
+                        continue
+                    handler = getattr(env.apps.get(code), "handle_chat_callback", None)
+                    if handler and await handler(env, connector, payload):
+                        return {"ok": True}
+
             # 1. Создаём адаптер сообщения
             adapter = self.create_message_adapter(connector, payload)
 
@@ -225,25 +233,30 @@ class ChatStrategyBase(ABC):
                 )
                 return {"ok": True}
 
-            # 3. Проверяем дубликат
-            if await self._is_duplicate_message(env, connector, adapter):
-                logger.info(
-                    "[%s] Duplicate message %s",
-                    self.strategy_type,
-                    adapter.message_id,
-                )
-                return {"ok": True}
+            pipeline = IncomingMessagePipeline(
+                self, env, connector, adapter, notify=notify, generate_lead=generate_lead,
+            )
+            async with env.apps.db.get_transaction() as db:
+                scope = self.message_chat_scope(adapter)
+                if scope is not None:
+                    await db.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                                     (f"chat:message:{connector.id}:{scope}:{adapter.message_id}",))
+                if await self._is_duplicate_message(env, connector, adapter):
+                    logger.info("[%s] Duplicate message %s", self.strategy_type, adapter.message_id)
+                    return {"ok": True}
+                await pipeline.run()
 
-            # 4. Обрабатываем сообщение в транзакции
-            async with env.apps.db.get_transaction():
-                await IncomingMessagePipeline(
-                    self,
-                    env,
-                    connector,
-                    adapter,
-                    notify=notify,
-                    generate_lead=generate_lead,
-                ).run()
+            # Integrations receive committed inbound messages, never history.
+            if notify and generate_lead and adapter.is_from_external and hasattr(pipeline.ctx, "message"):
+                for code in env.apps.get_names():
+                    if not env.is_installed(code):
+                        continue
+                    handler = getattr(env.apps.get(code), "after_chat_incoming", None)
+                    if handler:
+                        try:
+                            await handler(pipeline.ctx)
+                        except Exception:
+                            logger.exception("[%s] Post-commit chat integration failed: %s", self.strategy_type, code)
 
             return {"ok": True}
 
@@ -257,8 +270,13 @@ class ChatStrategyBase(ABC):
                 e,
                 exc_info=True,
             )
+            if self.strategy_type == "telegram":
+                raise
             # Возвращаем OK чтобы провайдер не повторял запрос
             return {"ok": True}
+
+    def message_chat_scope(self, adapter: "ChatMessageAdapter") -> str | None:
+        return None
 
     async def _is_duplicate_message(
         self,
@@ -270,6 +288,7 @@ class ChatStrategyBase(ABC):
         return await env.models.chat_external_message.exists(
             external_id=adapter.message_id,
             connector_id=connector.id,
+            external_chat_id=self.message_chat_scope(adapter),
         )
 
     async def save_attachments(
@@ -322,6 +341,7 @@ class ChatStrategyBase(ABC):
                     res_model="chat_message",
                     res_id=message.id,
                     is_voice=item.get("is_voice", False),
+                    is_video_note=item.get("is_video_note", False),
                 )
             )
 
@@ -356,6 +376,7 @@ class ChatStrategyBase(ABC):
                 "size",
                 "checksum",
                 "is_voice",
+                "is_video_note",
                 "show_preview",
             ],
         )
@@ -685,20 +706,24 @@ class ChatStrategyBase(ABC):
             # Отправляем вложения ОТДЕЛЬНЫМИ сообщениями — только если
             # стратегия не умеет иначе. У email умеет: там они уедут внутри
             # письма ниже, одним отправлением.
+            attachments_sent = True
             if attachments and not inline:
                 for att in attachments:
                     try:
-                        file_msg_id = await self.chat_send_message_binary(
+                        file_msg_id, _ = await self.chat_send_message_binary(
                             connector_id,
                             outbox,
                             external_chat_id,
                             att,
                         )
 
+                        if not file_msg_id:
+                            attachments_sent = False
                         if file_msg_id and not external_msg_id:
                             external_msg_id = file_msg_id
 
                     except Exception as e:
+                        attachments_sent = False
                         # att — объект Attachment (см. messages.py, там
                         # собираются payload'ы модели), а не dict. Раньше
                         # здесь стояло att.get("id") — обработчик ошибок сам
@@ -794,7 +819,7 @@ class ChatStrategyBase(ABC):
                 message_id,
                 external_msg_id,
             )
-            return True
+            return bool(external_msg_id) and attachments_sent
 
         except Exception as e:
             logger.error(

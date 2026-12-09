@@ -130,6 +130,8 @@ services:
     # env_file:
     #   - .env
     environment:
+      FARA_MCP_ENABLED: ${FARA_MCP_ENABLED:-0}
+      FARA_VIDEO_ENCRYPTION_KEY: ${FARA_VIDEO_ENCRYPTION_KEY:-}
       # DB config (env_nested_delimiter="__")
 
       DOTORM_DATABASES_POSTGRES__FARA__HOST: postgres
@@ -182,6 +184,28 @@ services:
       - backend
     ports:
       - "7777:80"
+    volumes:
+      - filestore_docker:/app/filestore:ro
+    security_opt:
+      - no-new-privileges:true
+
+  mcp-inspector:
+    image: ghcr.io/modelcontextprotocol/inspector:2.17.0
+    profiles: [mcp-debug]
+    depends_on:
+      - backend
+    ports:
+      - "127.0.0.1:6274:6274"
+    environment:
+      MCP_INSPECTOR_SECRET_STORE: memory
+    volumes:
+      - ./docker/mcp-inspector.json:/etc/fara/mcp-inspector.json:ro
+    entrypoint: ["/usr/bin/tini", "--", "/bin/sh", "-ec"]
+    command:
+      - |
+        umask 077
+        cp /etc/fara/mcp-inspector.json /tmp/fara-mcp-inspector.json
+        exec mcp-inspector --web --catalog /tmp/fara-mcp-inspector.json
     security_opt:
       - no-new-privileges:true
 
