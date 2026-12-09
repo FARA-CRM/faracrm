@@ -1,4 +1,8 @@
 {
+  "customerLeads": "Customer leads",
+  "openCustomerLead": "Open customer lead",
+  "customerLeadsUnavailable": "Leads unavailable",
+  "createCustomerLead": "Create lead",
   "menu": {
     "chats": "Chats",
     "chat_connector": "Connectors",
@@ -120,6 +124,7 @@
   "delivered": "Delivered",
   "sendFailed": "Not delivered to the external channel",
   "openChat": "Open chats",
+  "openFullChat": "Open full chat",
   "recordVoice": "Record voice message",
   "stopRecording": "Stop recording",
   "attachedFiles": "Attached: {{count}}",
