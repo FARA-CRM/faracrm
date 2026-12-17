@@ -234,16 +234,28 @@ class ChatStrategyBase(ABC):
                 )
                 return {"ok": True}
 
-            # 4. Обрабатываем сообщение в транзакции
+            pipeline = IncomingMessagePipeline(
+                self,
+                env,
+                connector,
+                adapter,
+                notify=notify,
+                generate_lead=generate_lead,
+            )
             async with env.apps.db.get_transaction():
-                await IncomingMessagePipeline(
-                    self,
-                    env,
-                    connector,
-                    adapter,
-                    notify=notify,
-                    generate_lead=generate_lead,
-                ).run()
+                await pipeline.run()
+
+            # Integrations only receive newly persisted external messages.
+            if notify and generate_lead and adapter.is_from_external and hasattr(pipeline.ctx, "message"):
+                for code in env.apps.get_names():
+                    if not env.is_installed(code):
+                        continue
+                    handler = getattr(env.apps.get(code), "after_chat_incoming", None)
+                    if handler is not None:
+                        try:
+                            await handler(pipeline.ctx)
+                        except Exception:
+                            logger.exception("[%s] Incoming chat integration failed: %s", self.strategy_type, code)
 
             return {"ok": True}
 
