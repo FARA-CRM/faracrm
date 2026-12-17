@@ -1,2 +1,5 @@
 # Вендоренные оффлайн-ассеты Swagger UI / ReDoc — не учитывать в статистике языков GitHub
 backend/base/system/swagger_offlain/static/** linguist-vendored
+# Скрипты линукса для посгреса не заменяются lf на crlf для винды
+# Хотя в данный момент они уже не используются, но на будущее будет полезно
+docker/pg-upgrade/*.sh text eol=lf
