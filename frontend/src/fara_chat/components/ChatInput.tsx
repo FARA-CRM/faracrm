@@ -33,7 +33,7 @@ import {
   isImageMimetype,
   useAttachmentViewer,
 } from '@/components/Attachment';
-import type { RecordedVoice } from '@/components/Attachment';
+import type { ChatRecording } from '@/components/Attachment';
 import { useUploadFile } from '@/hooks/useUploadFile';
 import { fileMimetype } from '@/hooks/useFileUploads';
 import { EmojiPicker } from './EmojiPicker';
@@ -103,7 +103,6 @@ export function ChatInput({
   const [attachments, setAttachments] = useState<AttachmentFile[]>([]);
   const [emojiOpened, setEmojiOpened] = useState(false);
   const attachmentViewer = useAttachmentViewer();
-  const [, setIsRecording] = useState(false);
 
   const [sendMessage] = useSendMessageMutation();
   const uploadFile = useUploadFile();
@@ -116,11 +115,11 @@ export function ChatInput({
   const fileInputRef = useRef<() => void>(null);
   const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Голосовое сообщение готово к отправке
-  const [pendingVoice, setPendingVoice] = useState<RecordedVoice | null>(null);
+  // Запись готова к отправке
+  const [pendingRecording, setPendingRecording] = useState<ChatRecording | null>(null);
 
   // Счётчик для сброса VoiceRecorder после отправки
-  const [voiceResetKey, setVoiceResetKey] = useState(0);
+  const [recordingResetKey, setRecordingResetKey] = useState(0);
 
   // Выбран ли email-коннектор — тогда показываем rich-редактор письма
   // (более высокое поле + форматирование), а не однострочный ввод.
@@ -188,26 +187,32 @@ export function ChatInput({
     // Для письма тело — HTML; иначе обычный текст.
     const plain = isEmail ? htmlToPlainText(message).trim() : message.trim();
 
-    // Отправка голосового сообщения
-    if (pendingVoice) {
+    // Отправка записи
+    if (pendingRecording) {
+      if (disabled || sending) return;
+      setSending(true);
       try {
-        await sendMessage({
+        const result = await sendMessage({
           chatId,
-          body: ' ',
+          body: '',
           connector_id: connectorId,
           connector_type: selectedConnectorType,
           lead_id: leadId,
           task_id: taskId,
           currentUserId,
           currentUserName,
-          attachments: [await upload(pendingVoice)],
+          attachments: [await upload(pendingRecording)],
         }).unwrap();
-        setPendingVoice(null);
-        setIsRecording(false);
-        setVoiceResetKey(k => k + 1); // Сбрасываем VoiceRecorder
+        setPendingRecording(null);
+        setRecordingResetKey(k => k + 1);
         onMessageSent?.();
-      } catch (error) {
-        console.error('Failed to send voice message:', error);
+        if (result.data.send_failed) {
+          notifications.show({ message: t('recordingSendFailed'), color: 'red' });
+        }
+      } catch {
+        notifications.show({ message: t('recordingSendFailed'), color: 'red' });
+      } finally {
+        setSending(false);
       }
       return;
     }
@@ -279,7 +284,7 @@ export function ChatInput({
     isEmail,
     attachments,
     sending,
-    pendingVoice,
+    pendingRecording,
     upload,
     t,
     chatId,
@@ -340,24 +345,6 @@ export function ChatInput({
     setAttachments(prev => prev.filter(a => a._localId !== localId));
   };
 
-  const handleVoiceRecorded = async (voice: RecordedVoice) => {
-    // Отправляем голосовое сообщение сразу
-    try {
-      await sendMessage({
-        chatId,
-        body: '',
-        connector_id: connectorId,
-        connector_type: selectedConnectorType,
-        currentUserId,
-        currentUserName,
-        attachments: [await upload(voice)],
-      }).unwrap();
-      setIsRecording(false);
-    } catch (error) {
-      console.error('Failed to send voice message:', error);
-    }
-  };
-
   // Ещё не отправленные картинки — из памяти браузера, со стрелками по
   // соседним картинкам (остальные файлы без id окну показать нечем)
   const handleViewAttachment = (index: number) => {
@@ -378,7 +365,7 @@ export function ChatInput({
     setAttachments([]);
   };
 
-  const hasContent = hasText || attachments.length > 0 || !!pendingVoice;
+  const hasContent = hasText || attachments.length > 0 || !!pendingRecording;
   // Пока идёт отправка, кнопка видна, но неактивна
   const canSend = hasContent && !sending;
 
@@ -430,6 +417,7 @@ export function ChatInput({
         size="lg"
         radius="xl"
         onClick={handleSend}
+        aria-label={t('send')}
         loading={sending}
         disabled={!canSend || disabled}>
         <IconSend size={18} />
@@ -536,7 +524,7 @@ export function ChatInput({
         <Group gap="xs" wrap="nowrap">
           {/* Пока голосовое ждёт отправки, поля нет: уйдёт только запись, а
               на мобильном плееру и кнопке «Отправить» нужна вся строка (#40). */}
-          {!pendingVoice && (
+          {!pendingRecording && (
             <Box className={styles.field}>
               <Popover
                 opened={emojiOpened}
@@ -574,15 +562,14 @@ export function ChatInput({
           )}
           {!hasText && attachments.length === 0 && (
             <VoiceRecorder
-              key={voiceResetKey}
-              onRecorded={handleVoiceRecorded}
-              onRecordingReady={setPendingVoice}
-              onCancel={() => {
-                setIsRecording(false);
-                setPendingVoice(null);
-              }}
-              disabled={disabled}
-              showSendButton={false}
+              key={recordingResetKey}
+              onRecordingReady={setPendingRecording}
+              disabled={disabled || sending}
+              allowVideo={
+                selectedConnectorType === 'telegram' ||
+                selectedConnectorType === 'max_bot' ||
+                selectedConnectorType === 'max_business'
+              }
             />
           )}
           {hasContent && sendButton}

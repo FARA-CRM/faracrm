@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, Tuple
 
 import httpx
 
+from backend.base.crm.chat.recordings import encode_recording
 from backend.base.crm.chat.strategies.strategy import ChatStrategyBase
 from .adapter import MaxBotMessageAdapter
 
@@ -290,9 +291,18 @@ class MaxBotStrategy(ChatStrategyBase):
         if content is None:
             raise ValueError("Attachment has no content")
 
+        file_name = attachment.name
+        if attachment.is_video_note:
+            content = await encode_recording(content, video=True)
+            file_name, mimetype, att_type = (
+                "video-note.mp4",
+                "video/mp4",
+                "video",
+            )
+
         # Шаг 1 + 2: загрузка файла, получаем payload для attachments.
         payload = await self._upload_attachment(
-            connector, att_type, attachment.name, content, mimetype
+            connector, att_type, file_name, content, mimetype
         )
 
         # Шаг 3: отправка сообщения с вложением (с ретраями на not.ready).
