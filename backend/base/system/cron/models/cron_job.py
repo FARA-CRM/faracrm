@@ -25,6 +25,7 @@ from backend.base.system.dotorm.dotorm.fields import (
 )
 from backend.base.system.dotorm.dotorm.model import DotModel
 from backend.base.system.dotorm.dotorm.access import (
+    get_access_session,
     set_access_session,
     clear_access_session,
 )
@@ -224,10 +225,12 @@ class CronJob(DotModel):
     async def execute(self, env: "Environment") -> Any:
         """Выполняет задачу.
 
-        Cron работает в фоновой таске без HTTP-сессии — устанавливаем
-        SystemSession для прохождения security-проверок DotORM.
+        Cron работает в фоновой таске без HTTP-сессии — если текущей сессии нет,
+        устанавливаем SystemSession для прохождения security-проверок DotORM.
         """
-        set_access_session(SystemSession(user_id=SYSTEM_USER_ID))
+        previous_session = get_access_session()
+        if previous_session is None:
+            set_access_session(SystemSession(user_id=SYSTEM_USER_ID))
         try:
             # if self.code:
             #     return await self._execute_code(env)
@@ -238,7 +241,8 @@ class CronJob(DotModel):
                 "(выполнение произвольного кода отключено)"
             )
         finally:
-            clear_access_session()
+            if previous_session is None:
+                clear_access_session()
 
     # async def _execute_code(self, env: "Environment") -> Any:
     #     """Выполняет Python код."""
