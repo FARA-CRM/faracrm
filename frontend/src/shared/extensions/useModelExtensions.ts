@@ -26,43 +26,44 @@ const moduleExtensions = import.meta.glob([
   '../../fara_*/extensions.tsx',
 ]);
 
-/**
- * Загружает модули-расширения модели (modelsConfig[model].extensions —
- * ленивые import()) и business-модули; возвращает true, когда все они
- * загружены для ЭТОЙ модели.
- *
- * Пока модуль не загружен, его registerExtension() не выполнен, и
- * getExtensionFields(model) / getExtensionsFor*() отдают неполный набор.
- * Поэтому вью (Form, Kanban) ждут флаг перед запросом данных — иначе поля
- * расширений не попали бы в первый запрос и записи пришли бы без них.
- */
+const loadedModels = new Set<string>();
+const pendingModels = new Map<string, Promise<void>>();
+
+async function loadExtensions(model: string) {
+  const loaders = modelsConfig[model]?.extensions ?? [];
+  await Promise.all(loaders.map(load => load()));
+  await Promise.all(Object.values(moduleExtensions).map(load => load()));
+  // Порядок регистрации сохраняет приоритет бизнес-расширений над ядром.
+  for (const load of Object.values(businessModules)) {
+    await load();
+  }
+}
+
+function ensureModelExtensions(model: string): Promise<void> {
+  const pending = pendingModels.get(model);
+  if (pending) return pending;
+
+  const request = loadExtensions(model)
+    .then(() => { loadedModels.add(model); })
+    .finally(() => { pendingModels.delete(model); });
+  pendingModels.set(model, request);
+  return request;
+}
+
+/** Форма должна знать поля расширений до отправки первого запроса записи. */
 export function useModelExtensions(model: string): boolean {
-  // Храним модель, для которой загрузка завершилась, а не булев флаг:
-  // при смене model результат сам становится false без лишнего setState.
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
+  const loaded = loadedModels.has(model) || loadedFor === model;
 
   useEffect(() => {
+    if (loaded) return;
     let cancelled = false;
-    const loadExtensions = async () => {
-      const loaders = modelsConfig[model]?.extensions ?? [];
-      await Promise.all(loaders.map(load => load()));
-      // Общие расширения модулей — один раз на приложение (кэш import())
-      await Promise.all(Object.values(moduleExtensions).map(load => load()));
-      // Business-модули — после модулей ядра и по одному в алфавитном
-      // порядке папок: порядок регистрации детерминирован, их секции идут
-      // после секций ядра на той же позиции, а replace:… перекрывает ядро.
-      for (const load of Object.values(businessModules)) {
-        await load();
-      }
-      if (!cancelled) {
-        setLoadedFor(model);
-      }
-    };
-    loadExtensions();
-    return () => {
-      cancelled = true;
-    };
-  }, [model]);
+    ensureModelExtensions(model).then(
+      () => { if (!cancelled) setLoadedFor(model); },
+      error => { if (!cancelled) console.error('Failed to load model extensions', error); },
+    );
+    return () => { cancelled = true; };
+  }, [model, loaded]);
 
-  return loadedFor === model;
+  return loaded;
 }

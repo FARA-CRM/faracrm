@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <title>Почта Деда Мороза · Приёмная</title>
+  <link rel="stylesheet" href="./reception.css">
+  <script defer src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script defer src="https://st.max.ru/js/max-web-app.js"></script>
+  <script defer src="./reception.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <p class="brand">Почта Деда Мороза</p>
+      <h1>Приёмная</h1>
+    </header>
+    <p id="notice" role="status" aria-live="polite">Подключаемся…</p>
+    <section id="workspace" hidden>
+      <nav aria-label="Приёмная">
+        <button id="orders" type="button">Мои заявки</button>
+        <button id="catalog" type="button" class="secondary">Выбрать сюжет</button>
+        <button id="support" type="button" class="secondary">Поддержка</button>
+      </nav>
+      <section id="content" aria-label="Заявки и сюжеты"></section>
+    </section>
+  </main>
+</body>
+</html>

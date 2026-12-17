@@ -234,11 +234,12 @@ const chatApi = api.injectEndpoints({
 
     // Get messages for a chat
     getChatMessages: build.query<GetMessagesResponse, GetMessagesArgs>({
-      query: ({ chatId, limit, beforeId, includeDeleted }) => ({
+      query: ({ chatId, limit, beforeId, includeDeleted, connectorId }) => ({
         url: `/chats/${chatId}/messages`,
         params: {
           limit: limit || 50,
           before_id: beforeId,
+          connector_id: connectorId,
           ...(includeDeleted && { include_deleted: 1 }),
         },
       }),
@@ -283,6 +284,7 @@ const chatApi = api.injectEndpoints({
           currentUserId,
           currentUserName,
           connector_type,
+          connector_id,
         },
         { dispatch, queryFulfilled },
       ) {
@@ -296,6 +298,7 @@ const chatApi = api.injectEndpoints({
           // Канал — чтобы своё письмо сразу рисовалось как HTML (без мигания
           // сырыми тегами до refetch). Для не-email просто undefined.
           connector_type,
+          connector_id,
           create_datetime: createDate,
           author: currentUserId
             ? { id: currentUserId, name: currentUserName, type: 'user' }
@@ -887,6 +890,7 @@ export interface ChatMessage {
   create_datetime?: string;
   author?: MessageAuthor;
   starred: boolean;
+  connector_id?: number | null;
   connector_type?: string;
   attachments?: MessageAttachment[];
   pinned?: boolean;
@@ -970,6 +974,7 @@ export interface GetMessagesArgs {
   limit?: number;
   beforeId?: number;
   includeDeleted?: boolean;
+  connectorId?: number;
 }
 
 export interface GetMessagesResponse {
@@ -991,6 +996,7 @@ export interface SendMessageAttachment {
   /** Файл, загруженный частями (useUploadFile) */
   upload_id: number;
   is_voice?: boolean;
+  is_video_note?: boolean;
 }
 
 export interface SendMessageArgs {

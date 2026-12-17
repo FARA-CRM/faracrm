@@ -122,6 +122,7 @@ class MarketplacePurchase(AuditMixin, DotModel):
             res_model=cls.__table__,
             res_id=purchase.id,
             return_url=RETURN_URL,
+            provider_type="tinkoff",
         )
         # У покупателя нет права update на покупки (ACL create+read) —
         # платёж привязываем с полным доступом.

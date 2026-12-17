@@ -321,6 +321,7 @@ async def get_chat(req: Request, chat_id: int):
     # chat.get(chat_id) бросит RecordNotFound для не-участников.
     chat = await env.models.chat.get(chat_id)
     members = (await ChatMember.list_for_chats([chat_id])).get(chat_id, [])
+    connectors = await env.models.chat_external_chat.connectors_for_chats([chat_id])
 
     return {
         "data": {
@@ -336,6 +337,7 @@ async def get_chat(req: Request, chat_id: int):
                 else None
             ),
             "members": members,
+            "connectors": connectors.get(chat_id, []),
             # Default permissions
             "default_can_read": chat.default_can_read,
             "default_can_write": chat.default_can_write,

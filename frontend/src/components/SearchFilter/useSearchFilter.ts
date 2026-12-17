@@ -448,7 +448,6 @@ export function useSearchFilter({
   // Быстрый поиск по текстовому полю
   const quickSearch = useCallback(
     (searchText: string, fieldName: string = 'name') => {
-      console.log('quickSearch called:', { searchText, fieldName });
       setActiveFilters(prev => {
         const current = prev.filter(
           f => f.field === fieldName && f.operator === 'ilike',

@@ -1,10 +1,15 @@
+import { createContext, useContext } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigationPreferences } from '@/hooks/useNavigationPreferences';
 import type { ChatSection } from '@/services/api/chat';
+import { SECTION_META } from '../sections';
+
+const DEFAULT_SECTIONS = Object.keys(SECTION_META) as ChatSection[];
 
 /**
  * Фильтр списка чатов живёт в URL (/chat?section=clients&scope=team&unread=1):
  * квадраты сайдбара и чипы над списком меняют параметры, список их читает.
- * Без параметров — «Сотрудники»; своя папка (folder_id) — вместо раздела.
+ * Без параметров — первый раздел в настройках; своя папка (folder_id) — вместо раздела.
  */
 export interface ChatFilter {
   section?: ChatSection;
@@ -15,23 +20,32 @@ export interface ChatFilter {
   unread?: true;
 }
 
-function parseSection(params: URLSearchParams): ChatSection | undefined {
+export const EmbeddedChatFilter = createContext<{
+  filter: ChatFilter;
+  update: (patch: Partial<ChatFilter>) => void;
+} | null>(null);
+
+function parseSection(params: URLSearchParams, defaultSection: ChatSection): ChatSection | undefined {
   if (params.has('folder_id')) return undefined;
   const section = params.get('section');
   if (section) return section as ChatSection;
   // Чат из уведомления (?open=id): его раздел ещё не известен — ищем по
   // всем, ChatPage после открытия переключит на раздел чата.
-  return params.has('open') ? undefined : 'staff';
+  return params.has('open') ? undefined : defaultSection;
 }
 
 export function useChatFilter() {
+  const embedded = useContext(EmbeddedChatFilter);
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
+  const { order: sectionOrder, hidden: hiddenSections, savePreferences } =
+    useNavigationPreferences('fara-chat-section-order', DEFAULT_SECTIONS);
+  const visibleSections = sectionOrder.filter(section => !hiddenSections.includes(section));
 
   const folderId = params.get('folder_id');
-  const connectorId = params.get('connector_id');
+  const connectorId = params.get('bot') || params.get('connector_id');
   const filter: ChatFilter = {
-    section: parseSection(params),
+    section: params.has('bot') ? undefined : parseSection(params, visibleSections[0]),
     folder_id: folderId ? Number(folderId) : undefined,
     chat_type:
       (params.get('chat_type') as ChatFilter['chat_type']) || undefined,
@@ -57,5 +71,5 @@ export function useChatFilter() {
     navigate(`/chat?${key}=${value}`);
   };
 
-  return { filter, update, open };
+  return { filter, update, open, sectionOrder, hiddenSections, visibleSections, savePreferences, ...embedded };
 }

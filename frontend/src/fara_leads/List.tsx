@@ -1,3 +1,4 @@
+import { IconGitMerge } from '@tabler/icons-react';
 import { Field } from '@/components/List/Field';
 import { List } from '@/components/List/List';
 import ColorCell from '@/components/ListCells/ColorCell';
@@ -9,11 +10,24 @@ import type {
   TeamCrmRecord,
 } from '@/types/records';
 import { useTranslation } from 'react-i18next';
+import { useState } from 'react';
+import { useIsSystemAdmin } from '@/hooks/useIsSystemAdmin';
+import type { FaraRecord } from '@/services/api/crudTypes';
+import { LeadMerge } from './LeadMerge';
 
 export function ViewListLeads() {
   const { t } = useTranslation('leads');
+  const isAdmin = useIsSystemAdmin();
+  const [mergeRecords, setMergeRecords] = useState<FaraRecord[] | null>(null);
   return (
-    <List<LeadRecord> model="leads" order="desc" sort="id">
+    <>
+    <List<LeadRecord> model="leads" order="desc" sort="id"
+      selectionActions={isAdmin ? [{
+        label: t('merge.title'),
+        minSelection: 2,
+        icon: <IconGitMerge size={16} aria-hidden />,
+        run: setMergeRecords,
+      }] : undefined}>
       <Field name="id" label={t('leads.id')} />
       <Field name="name" label={t('leads.name')} />
       <Field name="type" label={t('leads.type')} />
@@ -44,6 +58,8 @@ export function ViewListLeads() {
       />
       <Field name="active" label={t('leads.active')} />
     </List>
+    {mergeRecords && <LeadMerge records={mergeRecords} close={() => setMergeRecords(null)} />}
+    </>
   );
 }
 

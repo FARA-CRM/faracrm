@@ -11,6 +11,7 @@ import {
   IconCheckupList,
   IconBuildingStore,
   IconSpeakerphone,
+  IconVideo,
 } from '@tabler/icons-react';
 
 export const MenuGroups = {
@@ -109,6 +110,13 @@ export const MenuGroups = {
     labelKey: 'marketplace:menu.title',
     Icon: IconBuildingStore,
     order: 80,
+  },
+  video_generation: {
+    id: 'category_video_generation',
+    label: 'Нейрокреатор',
+    labelKey: 'video_generation:creator',
+    Icon: IconVideo,
+    order: 72,
   },
   settings: {
     id: 'category_settings',

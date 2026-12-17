@@ -7,8 +7,8 @@ import {
   Text,
   Tooltip,
 } from '@mantine/core';
-import { FormFieldsContext, useFormContext } from '../FormContext';
-import { useNavigate, useParams, Link } from 'react-router-dom';
+import { FormFieldsContext, useFormContext, useFormRecordId } from '../FormContext';
+import { useNavigate, Link } from 'react-router-dom';
 import {
   Children,
   isValidElement,
@@ -76,7 +76,7 @@ export const FieldMany2many = <RecordType extends FaraRecord>({
     useContext(FormFieldsContext);
   const form = useFormContext();
   const defaulValues = form.getValues()[name];
-  const { id } = useParams<{ id: string }>();
+  const id = useFormRecordId();
   const navigate = useNavigate();
   const displayLabel = label ?? name;
 

@@ -12,6 +12,8 @@ export interface RouteModelProps {
 }
 
 export interface ViewFormProps {
+  /** Запись открыта в панели независимо от текущего маршрута. */
+  embeddedRecordId?: string;
   isCreateForm?: boolean;
   /** Форма открыта в попапе — колбэк закрытия модалки. */
   modalClose?: () => void;

@@ -232,6 +232,7 @@ class User(PolymorphicParentMixin):
         options=[
             ("classic", "Классическая"),
             ("modern", "Современная"),
+            ("workspace", "Рабочая область"),
         ],
         default="modern",
         description="Тема интерфейса",

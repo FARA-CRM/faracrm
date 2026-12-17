@@ -14,6 +14,22 @@ export interface ModelConfig {
 }
 
 export const modelsConfig: Record<string, ModelConfig> = {
+  video_generation: {
+    menu: MenuGroups.video_generation,
+    list: () => import('@/fara_video_generation/History').then(m => ({ default: m.HistoryList })),
+    form: () => import('@/fara_video_generation/History').then(m => ({ default: m.HistoryForm })),
+  },
+  video_minimax_settings: {
+    list: () => import('@/fara_video_minimax/List'),
+  },
+  video_kling_settings: {
+    list: () => import('@/fara_video_kling/List'),
+  },
+  moroz_bundle: { fields: ['name', 'code', 'first_story_id', 'second_story_id', 'first_price', 'second_price', 'active'] },
+  moroz_story: { fields: ['name', 'code', 'description', 'product_id', 'require_creative_choice', 'narration', 'voice_reference', 'voice_model', 'circle_include_floor', 'active'] },
+  moroz_story_example: { fields: ['name', 'story_id', 'public_url', 'active'] },
+  moroz_channel: { fields: ['name', 'connector_id', 'funnel_id', 'active'] },
+  moroz_moderator: { fields: ['name', 'account_id', 'new_chats_only', 'active'] },
   // === Stock ===
   products: {
     menu: MenuGroups.stock,

@@ -202,6 +202,7 @@ class Attachment(AuditMixin, DotModel):
             "size": self.size,
             "checksum": self.checksum,
             "is_voice": self.is_voice or False,
+            "is_video_note": self.is_video_note or False,
             "show_preview": self.show_preview,
         }
 
@@ -319,6 +320,8 @@ class Attachment(AuditMixin, DotModel):
         schema_type=ContentNotSupported,
         help="Computed field, not stored in DB. Used for upload/download.",
     )
+
+    is_video_note: bool = Boolean(string="Square video recording", default=False)
 
     # Вместо content — готовая загрузка частями (AttachmentUpload.fill)
     upload_id: int | None = Integer(

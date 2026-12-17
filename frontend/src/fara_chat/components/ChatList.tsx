@@ -14,7 +14,7 @@ import {
   Switch,
   Divider,
 } from '@mantine/core';
-import { useDebouncedValue, useMediaQuery } from '@mantine/hooks';
+import { useDebouncedValue, useLocalStorage, useMediaQuery } from '@mantine/hooks';
 import { useSelector } from 'react-redux';
 import { useIsSystemAdmin } from '@/hooks/useIsSystemAdmin';
 import {
@@ -44,6 +44,7 @@ import { useChatFilter } from '../hooks/useChatFilter';
 import { DIRECT_CHAT_COLOR, SECTION_META } from '../sections';
 import { ChatSections } from './ChatSections';
 import { ChatScopeChips, ChatTypeChips, UnreadChip } from './ChatFilterChips';
+import { ChatChannelLabels } from './ChatChannelLabels';
 import { ConnectorFilter } from './ConnectorFilter';
 import styles from './ChatList.module.css';
 
@@ -142,6 +143,7 @@ interface ChatListProps {
   selectedChatId?: number;
   onSelectChat: (chat: Chat) => void;
   onNewChat: () => void;
+  embedded?: boolean;
   onRefetchReady?: (refetch: () => void) => void;
 }
 
@@ -149,6 +151,7 @@ export function ChatList({
   selectedChatId,
   onSelectChat,
   onNewChat,
+  embedded = false,
   onRefetchReady,
 }: ChatListProps) {
   const { t } = useTranslation('chat');
@@ -168,6 +171,10 @@ export function ChatList({
   const session = useSelector((s: any) => s.auth?.session);
   const user = session?.user_id;
   const currentUserId = user?.id ?? 0;
+  const [showChannelLabels, setShowChannelLabels] = useLocalStorage({
+    key: `fara-chat-list-channel-labels:${currentUserId}`,
+    defaultValue: true,
+  });
   // Администратор системы — как проверка на бэке (Session.check_system_admin).
   const isSystemAdmin = useIsSystemAdmin();
   // Команды — из сессии (/signin). В сессии, полученной до их добавления,
@@ -177,6 +184,12 @@ export function ChatList({
   // Опции «Настроек списка» — переключатели в меню ⋮.
   const viewOptions: ViewSettingsOption[] = useMemo(
     () => [
+      {
+        key: 'channelLabels',
+        label: t('listChannelLabels'),
+        checked: showChannelLabels,
+        onChange: setShowChannelLabels,
+      },
       {
         key: 'showDeletedChats',
         label: t('showDeletedChats', 'Показывать удалённые чаты'),
@@ -194,9 +207,9 @@ export function ChatList({
           ]
         : []),
     ],
-    [t, isSystemAdmin, showDeletedChats, showForeignChats],
+    [t, isSystemAdmin, showDeletedChats, showForeignChats, showChannelLabels, setShowChannelLabels],
   );
-  const anyOptionActive = viewOptions.some(o => o.checked);
+  const anyOptionActive = showDeletedChats || showForeignChats || !showChannelLabels;
 
   // Поиск — на бэке (GET /chats?search=): по имени чата и участников среди
   // ВСЕХ доступных чатов, а не первых 100 загруженных (issue #28).
@@ -323,7 +336,7 @@ export function ChatList({
 
   if (error) {
     return (
-      <Box className={styles.container}>
+      <Box className={styles.container} data-embedded={embedded || undefined}>
         <Text c="red" ta="center" p="md">
           {t('errorLoadingChats')}
         </Text>
@@ -332,11 +345,11 @@ export function ChatList({
   }
 
   return (
-    <Box className={styles.container}>
+    <Box className={styles.container} data-embedded={embedded || undefined}>
       {/* Header */}
       <Box className={styles.header}>
         {/* На мобильном сайдбара нет — квадраты полосой над поиском. */}
-        {isMobile && (
+        {isMobile && !embedded && (
           <Box mb="sm">
             <ChatSections />
           </Box>
@@ -447,9 +460,12 @@ export function ChatList({
 
                   <Box style={{ flex: 1, overflow: 'hidden' }}>
                     <Group justify="space-between" wrap="nowrap" gap={4}>
-                      <Text fw={500} size="sm" truncate style={{ flex: 1 }}>
-                        {getDisplayName(chat)}
-                      </Text>
+                      <Group gap={4} wrap="nowrap" style={{ flex: 1, minWidth: 0 }}>
+                        <Text fw={500} size="sm" truncate>
+                          {getDisplayName(chat)}
+                        </Text>
+                        {showChannelLabels && <ChatChannelLabels connectors={chat.connectors} />}
+                      </Group>
                       {chat.is_pinned && (
                         <IconPin
                           size={14}

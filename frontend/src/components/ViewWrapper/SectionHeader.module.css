@@ -1,0 +1,53 @@
+.frame {
+  flex-shrink: 0;
+  container: section-header / inline-size;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--mantine-spacing-xs) var(--mantine-spacing-sm);
+  padding: var(--mantine-spacing-xs) var(--mantine-spacing-sm);
+  min-height: 52px;
+}
+
+.title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.search {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.controls,
+.actions {
+  min-width: 0;
+  max-width: 100%;
+  justify-content: flex-end;
+}
+
+.controls {
+  margin-inline-start: auto;
+}
+
+.views {
+  flex-shrink: 0;
+}
+
+.controls:empty,
+.controls:has(> .actions:only-child:empty),
+.controls:has(> .actions:only-child > :only-child:empty),
+.actions:empty,
+.actions:has(> :only-child:empty) {
+  display: none;
+}
+
+@container section-header (max-width: 48rem) {
+  .search {
+    order: 1;
+    flex-basis: 100%;
+  }
+}

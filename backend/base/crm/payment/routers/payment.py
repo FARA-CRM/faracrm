@@ -4,7 +4,7 @@
 import logging
 from typing import TYPE_CHECKING
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 
 from backend.base.crm.auth_token.app import AuthTokenApp
@@ -26,11 +26,20 @@ router_public = APIRouter(
 @router_public.post("/payments/webhook/{provider_type}")
 async def payment_webhook(req: Request, provider_type: str):
     env: "Environment" = req.app.state.env
+    if not env.is_installed(f"payment_{provider_type}"):
+        raise HTTPException(404, "Payment provider is not installed")
     provider = get_provider(provider_type)
     payload = await req.json()
     external_id, state = await provider.sudo().handle_notification(payload)
 
-    async with env.apps.db.get_transaction():
+    if state is None:
+        return PlainTextResponse(provider.notification_response)
+    async with env.apps.db.get_transaction() as session:
+        await session.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+            (f"payment:{provider_type}:{external_id}",),
+            cursor="void",
+        )
         payment = await env.models.payment.sudo().search_one(
             filter=[
                 ("provider", "=", provider_type),

@@ -279,6 +279,7 @@ from backend.base.crm.marketplace.models.user_ext import (  # noqa: F401
 from backend.base.system.cron.app import CronApp
 from backend.base.crm.languages.app import LanguageApp
 from backend.base.crm.auth_token.app import AuthTokenApp
+from backend.base.crm.mcp.app import MCPApp
 from backend.base.crm.administration.app import AdministrationApp
 from backend.base.crm.apps.app import AppsApp
 from backend.base.crm.saved_filters.app import SavedFiltersApp
@@ -291,8 +292,18 @@ from backend.base.crm.attachments_google.app import AttachmentsGoogleApp
 from backend.base.crm.attachments_yandex.app import AttachmentsYandexApp
 from backend.base.crm.attachments_git.app import AttachmentsGitApp
 from backend.base.crm.leads.app import LeadsApp
+from backend.base.crm.video_generation.app import VideoGenerationApp
+from backend.base.crm.video_generation.models import VideoGeneration
+from backend.base.crm.video_kling.app import KlingSettings, VideoKlingApp
+from backend.base.crm.video_minimax.app import MiniMaxSettings, VideoMiniMaxApp
 from backend.base.crm.partners.app import PartnersApp
 from backend.base.crm.sales.app import SalesApp
+from backend.base.crm.moroz_letters.app import MorozLettersApp
+from backend.base.crm.moroz_letters.models import MorozFamilyInvite, MorozFamilyLink, MorozLetterArchive, MorozLetterDelivery
+from backend.base.crm.moroz_orders.app import MorozOrdersApp
+from backend.base.crm.moroz_orders.models import (
+    MorozBundle, MorozCatalogGallery, MorozChannel, MorozIncomingEvent, MorozMaterial, MorozModerator, MorozModeratorDelivery, MorozOrder, MorozScene, MorozStory, MorozStoryExample, MorozSupportMessage, MorozVariant,
+)
 from backend.base.crm.products.app import ProductsApp
 from backend.base.crm.company.app import CompanyApp
 from backend.base.crm.chat.app import ChatApp
@@ -320,6 +331,9 @@ from backend.base.crm.registration_email.app import RegistrationEmailApp
 from backend.base.crm.captcha.app import CaptchaApp
 from backend.base.crm.payment.app import PaymentApp
 from backend.base.crm.payment_tinkoff.app import PaymentTinkoffApp
+from backend.base.crm.payment_sales.app import PaymentSalesApp
+from backend.base.crm.payment_yookassa.app import PaymentYooKassaApp
+from backend.base.crm.payment_sbp.app import PaymentSbpApp
 from backend.base.crm.marketplace.app import MarketplaceApp
 from backend.base.crm.excel.app import ExcelApp
 from backend.base.crm.marketing.app import MarketingApp
@@ -393,6 +407,23 @@ class Models(ModelsCore, ExtensibleMixin):
     # crm
     sale_line = SaleLine
     sale = Sale
+    moroz_order = MorozOrder
+    moroz_bundle = MorozBundle
+    moroz_scene = MorozScene
+    moroz_catalog_gallery = MorozCatalogGallery
+    moroz_channel = MorozChannel
+    moroz_incoming_event = MorozIncomingEvent
+    moroz_moderator = MorozModerator
+    moroz_moderator_delivery = MorozModeratorDelivery
+    moroz_family_invite = MorozFamilyInvite
+    moroz_family_link = MorozFamilyLink
+    moroz_letter_archive = MorozLetterArchive
+    moroz_letter_delivery = MorozLetterDelivery
+    moroz_material = MorozMaterial
+    moroz_support_message = MorozSupportMessage
+    moroz_story = MorozStory
+    moroz_story_example = MorozStoryExample
+    moroz_variant = MorozVariant
     sale_stage = SaleStage
     sale_funnel = SaleFunnel
     team_crm = TeamCrm
@@ -401,6 +432,9 @@ class Models(ModelsCore, ExtensibleMixin):
     category = Category
     product = Product
     lead = Lead
+    video_generation = VideoGeneration
+    video_minimax_settings = MiniMaxSettings
+    video_kling_settings = KlingSettings
     lead_funnel = LeadFunnel
     lead_stage = LeadStage
     # chat
@@ -451,6 +485,7 @@ class Apps(AppsCore):
     apps = AppsApp()
     cron = CronApp()
     auth = AuthTokenApp()
+    mcp = MCPApp()
     languages = LanguageApp()
     users = UserApp()
     security = SecurityApp()
@@ -462,8 +497,13 @@ class Apps(AppsCore):
     attachments_yandex = AttachmentsYandexApp()
     attachments_git = AttachmentsGitApp()
     leads = LeadsApp()
+    video_generation = VideoGenerationApp()
+    video_minimax = VideoMiniMaxApp()
+    video_kling = VideoKlingApp()
     partners = PartnersApp()
     sales = SalesApp()
+    moroz_letters = MorozLettersApp()
+    moroz_orders = MorozOrdersApp()
     products = ProductsApp()
     company = CompanyApp()
     chat = ChatApp()
@@ -491,6 +531,9 @@ class Apps(AppsCore):
     registration_email = RegistrationEmailApp()
     payment = PaymentApp()
     payment_tinkoff = PaymentTinkoffApp()
+    payment_sales = PaymentSalesApp()
+    payment_yookassa = PaymentYooKassaApp()
+    payment_sbp = PaymentSbpApp()
     marketplace = MarketplaceApp()
     excel = ExcelApp()
     marketing = MarketingApp()

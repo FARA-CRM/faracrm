@@ -26,7 +26,7 @@ from backend.base.system.dotorm.dotorm.fields import (
 from backend.base.system.dotorm.dotorm.model import DotModel
 from backend.base.system.dotorm.dotorm.access import (
     set_access_session,
-    clear_access_session,
+    get_access_session,
 )
 from backend.base.system.core.exceptions.environment import FaraException
 from backend.base.crm.security.models.sessions import SystemSession
@@ -227,6 +227,7 @@ class CronJob(DotModel):
         Cron работает в фоновой таске без HTTP-сессии — устанавливаем
         SystemSession для прохождения security-проверок DotORM.
         """
+        previous_session = get_access_session()
         set_access_session(SystemSession(user_id=SYSTEM_USER_ID))
         try:
             # if self.code:
@@ -238,7 +239,7 @@ class CronJob(DotModel):
                 "(выполнение произвольного кода отключено)"
             )
         finally:
-            clear_access_session()
+            set_access_session(previous_session)
 
     # async def _execute_code(self, env: "Environment") -> Any:
     #     """Выполняет Python код."""

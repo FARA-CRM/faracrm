@@ -15,5 +15,45 @@
     "title": "Workspaces",
     "workspace": "Workspaces"
   },
-  "badge": "Workspace"
+  "badge": "Workspace",
+  "workbench": {
+    "view": {
+      "clients": "Clients",
+      "leads": "Leads",
+      "orders": "Orders"
+    },
+    "search": "Search by name",
+    "loadError": "Could not load records",
+    "retry": "Retry",
+    "loading": "Loading records",
+    "noMatches": "No matching records",
+    "noRecords": "No records yet",
+    "openRecord": "Open record",
+    "selectRecord": "Select a record",
+    "noViews": "No workspace views are available.",
+    "paneActions": "Pane actions",
+    "newTab": "New tab",
+    "allTabs": "All tabs",
+    "divider": "Left pane width",
+    "openTabs": "Open tabs",
+    "move": "Move to the other pane",
+    "closeTab": "Close tab",
+    "noTabs": "No open tabs",
+    "openPrompt": "Use New tab to open a view.",
+    "singlePane": "Single pane",
+    "splitPane": "Split workspace",
+    "closeNamed": "Close: {{tab}}",
+    "chooseChat": "Select a client chat",
+    "noChatPartner": "This chat has no linked client",
+    "noRelatedRecords": "No records for this client",
+    "splitRight": "Split the right column",
+    "mergeRight": "Collapse the lower panel",
+    "rowDivider": "Height of the top right panel",
+    "slot": {
+      "left": "Left panel",
+      "right": "Top right panel",
+      "bottom": "Bottom right panel"
+    },
+    "searchPlaceholder": "Search"
+  }
 }

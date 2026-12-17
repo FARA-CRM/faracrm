@@ -5,6 +5,8 @@
  * workspace). Используют меню (menuHelpers) и подписи полей (fieldLabel).
  */
 const modelToNamespace: Record<string, string> = {
+  video_minimax_settings: 'video_generation',
+  video_kling_settings: 'video_generation',
   chat_connector: 'chat',
   chat_external_account: 'chat',
   chat_external_chat: 'chat',

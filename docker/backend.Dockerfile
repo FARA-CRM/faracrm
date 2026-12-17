@@ -24,6 +24,7 @@ WORKDIR /app
 # (report_docx), когда LibreOffice ниже выключен.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     gcc \
+    ffmpeg \
     libpq-dev \
     libjpeg62-turbo-dev \
     zlib1g-dev \

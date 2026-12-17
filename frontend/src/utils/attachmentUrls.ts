@@ -34,6 +34,11 @@ export function attachmentPreviewUrl(
   return qs ? `${base}?${qs}` : base;
 }
 
+/** Browser-compatible preview that keeps the original available for download. */
+export function attachmentVoiceUrl(id: number | string): string {
+  return `${attachmentPreviewUrl(id)}?audio=mp3`;
+}
+
 /** URL для скачивания (download link, cookie auth) */
 export function attachmentDownloadUrl(id: number | string): string {
   return `${API_BASE_URL}/attachments/${id}/content`;

@@ -1,18 +1,20 @@
 import { createContext, useContext } from 'react';
 
-/**
- * Слот в шапке ViewWrapper для контролов активного вида.
- *
- * Значение — DOM-узел в правой части шапки (рядом с поиском и
- * переключателем видов). Активный вид (например список) телепортирует
- * туда свои контролы через `createPortal` — так меню «⋮» списка (колонки,
- * Excel) живёт в верхней панели, но остаётся собственностью списка:
- * появляется только когда список смонтирован, и исчезает на канбане/
- * гантте/форме (там в слот никто ничего не кладёт).
- *
- * null — провайдера нет (List используется вне ViewWrapper). В этом случае
- * List показывает контрол в собственном тулбаре (фолбэк, без регрессии).
- */
-export const HeaderSlotContext = createContext<HTMLElement | null>(null);
+interface HeaderSlot {
+  model: string;
+  node: HTMLElement | null;
+  toolbarInHeader: boolean;
+}
 
-export const useHeaderSlot = () => useContext(HeaderSlotContext);
+// Только активный вид своей модели может разместить действия в шапке.
+export const HeaderSlotContext = createContext<HeaderSlot | null>(null);
+
+export function useHeaderSlot(model: string) {
+  const slot = useContext(HeaderSlotContext);
+  return slot?.model === model ? slot.node : null;
+}
+
+export function useHeaderToolbar(model: string) {
+  const slot = useContext(HeaderSlotContext);
+  return slot?.model === model && slot.toolbarInHeader;
+}

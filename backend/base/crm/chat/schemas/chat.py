@@ -85,6 +85,7 @@ class AttachmentInput(BaseModel):
         ..., description="Finished chunked upload (POST /attachments/uploads)"
     )
     is_voice: bool = Field(False, description="Is voice message recording")
+    is_video_note: bool = Field(False, description="Is square video recording")
     # Старый формат (base64) — понятная ошибка 400, а не «upload_id обязателен»
     content: ContentNotSupported = None
 

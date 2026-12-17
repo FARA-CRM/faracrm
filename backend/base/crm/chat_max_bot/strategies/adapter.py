@@ -166,6 +166,7 @@ class MaxBotMessageAdapter(ChatMessageAdapter):
                     "url": url,
                     "name": filename,
                     "mime_type": mime_type,
+                    "is_voice": att_type == "audio",
                     "file_size": payload.get("size", 0),
                 }
             )

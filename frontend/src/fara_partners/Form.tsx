@@ -12,11 +12,12 @@ import {
 import { IconBuilding, IconWorld, IconUsers } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
 import { CopyRecordButton } from '@/components/Form/CopyRecordButton';
+import { PartnerMerge } from './PartnerMerge';
 
 export function ViewFormPartners(props: ViewFormProps) {
   const { t } = useTranslation('partners');
   return (
-    <Form<Partner> model="partners" {...props} actions={<CopyRecordButton />}>
+    <Form<Partner> model="partners" {...props} actions={<><CopyRecordButton /><PartnerMerge /></>}>
       {/* Основная информация */}
       <FormSheet avatar={<Field name="image" />}>
         <FormRow cols={2}>

@@ -103,19 +103,27 @@ class ChatExternalMessage(DotModel):
         return await self.search_one(filter=filter_conditions)
 
     @hybridmethod
-    async def exists(self, external_id: str, connector_id: int) -> bool:
-        """
-        Проверить существует ли сообщение с данным внешним ID.
-        Используется для избежания дублей при обработке вебхуков.
-        """
-        existing = await self.search_one(
-            filter=[
-                ("external_id", "=", external_id),
-                ("connector_id", "=", connector_id),
-            ],
-            fields=["id"],
-        )
-        return existing is not None
+    async def exists(
+        self, external_id: str, connector_id: int, external_chat_id: str | None = None,
+    ) -> bool:
+        scope = [("external_id", "=", external_id), ("connector_id", "=", connector_id)]
+        if external_chat_id is None:
+            return await self.search_one(filter=scope, fields=["id"]) is not None
+        if await self.search_one(filter=[*scope, ("external_chat_id", "=", external_chat_id)], fields=["id"]):
+            return True
+
+        # Older links may not carry the external chat key. Match those only
+        # through their own internal chat and its connector-specific link.
+        rows = await self._get_db_session().execute("""
+            SELECT em.id
+            FROM chat_external_message AS em
+            JOIN chat_message AS message ON message.id=em.message_id
+            JOIN chat_external_chat AS link ON link.chat_id=message.chat_id AND link.connector_id=em.connector_id
+            WHERE em.external_id=%s AND em.connector_id=%s AND em.external_chat_id IS NULL
+              AND link.external_id=%s
+            LIMIT 1
+        """, (external_id, connector_id, external_chat_id))
+        return bool(rows)
 
     @hybridmethod
     async def thread_outgoing_id(

@@ -1,6 +1,7 @@
 .menuContainer {
   flex: 1;
   overflow-x: auto;
+  overflow-y: hidden;
   padding: 0 var(--mantine-spacing-xs);
   min-width: 0;
   
@@ -19,6 +20,7 @@
 }
 
 .menuItem {
+  flex: 0 0 auto;
   padding: 6px 12px;
   border-radius: var(--mantine-radius-md);
   white-space: nowrap;

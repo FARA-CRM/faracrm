@@ -1,4 +1,5 @@
-import { ReactNode, Children } from 'react';
+import { useFormFields } from '../FormContext';
+import { ReactNode, Children, type CSSProperties } from 'react';
 import { SimpleGrid, Box } from '@mantine/core';
 import classes from './FormLayout.module.css';
 
@@ -30,6 +31,8 @@ export function FormRow({
   spacing = 'md',
   breakpoint = 'sm',
 }: FormRowProps) {
+  const { embeddedRecordId, compactLayout } = useFormFields();
+  const useContainer = !!embeddedRecordId || compactLayout;
   const childCount = Children.count(children);
   const columnCount = cols || childCount;
 
@@ -38,10 +41,14 @@ export function FormRow({
     base: 1,
   };
   responsiveCols[breakpoint] = columnCount;
+  const containerCols = compactLayout
+    ? { base: 1, '400px': Math.min(columnCount, 2), '576px': columnCount }
+    : { base: 1, '576px': columnCount };
 
   return (
     <SimpleGrid
-      cols={responsiveCols}
+      type={useContainer ? 'container' : 'media'}
+      cols={useContainer ? containerCols : responsiveCols}
       spacing={spacing}
       className={classes.formRow}
     >
@@ -76,13 +83,14 @@ export function FormCol({ children, span = 1, gap }: FormColProps) {
 
   return (
     <Box
+      className={classes.formCol}
       style={{
-        gridColumn: `span ${span}`,
+        '--form-column-span': span,
         display: gap ? 'flex' : undefined,
         flexDirection: gap ? 'column' : undefined,
         gap: gapValue,
         minWidth: 0,
-      }}
+      } as CSSProperties}
     >
       {children}
     </Box>

@@ -1,0 +1,8 @@
+services:
+  telegram-relay:
+    image: nginx:stable-alpine
+    restart: unless-stopped
+    ports:
+      - "${TELEGRAM_RELAY_BIND:-127.0.0.1}:${TELEGRAM_RELAY_PORT:-8788}:8080"
+    volumes:
+      - ./telegram-api.conf:/etc/nginx/conf.d/default.conf:ro

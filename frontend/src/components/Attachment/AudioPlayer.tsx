@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { Box, ActionIcon, Text, Group, Slider } from '@mantine/core';
 import { IconPlayerPlay, IconPlayerPause } from '@tabler/icons-react';
-import { attachmentContentUrl } from '@/utils/attachmentUrls';
+import { attachmentContentUrl, attachmentVoiceUrl } from '@/utils/attachmentUrls';
 import classes from './AudioPlayer.module.css';
 
 interface AudioPlayerProps {
@@ -96,9 +96,9 @@ export function AudioPlayer({
     if (src) {
       setAudioSrc(src);
     } else if (attachmentId) {
-      setAudioSrc(attachmentContentUrl(attachmentId));
+      setAudioSrc(isVoice ? attachmentVoiceUrl(attachmentId) : attachmentContentUrl(attachmentId));
     }
-  }, [attachmentId, src]);
+  }, [attachmentId, src, isVoice]);
 
   // Audio event handlers
   useEffect(() => {

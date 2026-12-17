@@ -31,6 +31,10 @@ export const authApi = createApi({
       }),
     }),
 
+    getSessionLanguage: builder.query<{ code: string }, string>({
+      query: () => '/sessions/language',
+    }),
+
     logout: builder.mutation<void, void>({
       query: () => ({
         url: '/sessions/logout',
@@ -40,4 +44,5 @@ export const authApi = createApi({
   }),
 });
 
-export const { useLoginMutation, useLogoutMutation } = authApi;
+export const { useLoginMutation, useLogoutMutation, useGetSessionLanguageQuery } =
+  authApi;

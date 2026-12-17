@@ -87,6 +87,27 @@ class ChatExternalChat(DotModel):
         default=lambda: datetime.now(timezone.utc)
     )
 
+    @classmethod
+    async def connectors_for_chats(cls, chat_ids: list[int]) -> dict[int, list]:
+        """Метаданные источников для чатов с уже проверенным доступом."""
+        rows = await cls._get_db_session().execute(
+            """
+            SELECT DISTINCT ec.chat_id, cc.id, cc.type, cc.name
+            FROM chat_external_chat ec
+            JOIN chat_connector cc ON cc.id = ec.connector_id
+            WHERE ec.chat_id = ANY(%s)
+                AND cc.category IS DISTINCT FROM 'notification'
+            ORDER BY ec.chat_id, cc.name, cc.id
+            """,
+            (chat_ids,),
+        )
+        connectors: dict[int, list] = {}
+        for row in rows:
+            connectors.setdefault(row["chat_id"], []).append(
+                {"id": row["id"], "type": row["type"], "name": row["name"]}
+            )
+        return connectors
+
     @hybridmethod
     async def find_by_external_id(self, external_id: str, connector_id: int):
         """

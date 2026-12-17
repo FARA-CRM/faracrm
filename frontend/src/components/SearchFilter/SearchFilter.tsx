@@ -10,6 +10,7 @@ import {
   LoadingOverlay,
   Popover,
   Badge,
+  getRadius,
 } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import { IconFilter, IconX } from '@tabler/icons-react';
@@ -35,21 +36,14 @@ export function SearchFilter({
   presetFilters = [],
   showQuickSearch = true,
   quickSearchField,
+  quickSearchPlaceholder = 'Поиск...',
+  radius = 'sm',
 }: SearchFilterProps) {
   // Загружаем информацию о полях модели
   const {
     data: fieldsData,
     isLoading: fieldsLoading,
-    error: fieldsError,
   } = useGetFieldsQuery(model);
-
-  // Debug
-  console.log('SearchFilter render:', {
-    model,
-    fieldsData,
-    fieldsLoading,
-    fieldsError,
-  });
 
   const fields: FieldInfo[] = useMemo(() => {
     if (!fieldsData) return [];
@@ -136,10 +130,6 @@ export function SearchFilter({
   // Применяем быстрый поиск при изменении debounced значения
   useEffect(() => {
     if (fields.length > 0) {
-      console.log('Calling quickSearch:', {
-        debouncedSearch,
-        defaultSearchField,
-      });
       quickSearch(debouncedSearch, defaultSearchField);
     }
   }, [debouncedSearch, defaultSearchField, fields.length, quickSearch]);
@@ -148,10 +138,6 @@ export function SearchFilter({
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
       if (e.key === 'Enter' && fields.length > 0) {
-        console.log('Enter pressed, calling quickSearch:', {
-          quickSearchValue,
-          defaultSearchField,
-        });
         quickSearch(quickSearchValue, defaultSearchField);
       }
     },
@@ -190,7 +176,7 @@ export function SearchFilter({
       <LoadingOverlay
         visible={fieldsLoading}
         zIndex={1000}
-        overlayProps={{ radius: 'sm', blur: 2 }}
+        overlayProps={{ radius, blur: 2 }}
         loaderProps={{ size: 'sm' }}
       />
 
@@ -203,7 +189,7 @@ export function SearchFilter({
             flex: 1,
             minWidth: 0,
             border: '1px solid var(--mantine-color-gray-4)',
-            borderRadius: 'var(--mantine-radius-sm)',
+            borderRadius: getRadius(radius),
             padding: '4px 8px',
             minHeight: 34,
             backgroundColor: 'var(--mantine-color-body)',
@@ -277,7 +263,8 @@ export function SearchFilter({
             <input
               ref={inputRef}
               type="text"
-              placeholder={hasFilters ? '' : 'Поиск...'}
+              aria-label={quickSearchPlaceholder}
+              placeholder={hasFilters ? '' : quickSearchPlaceholder}
               value={quickSearchValue}
               onChange={e => setQuickSearchValue(e.target.value)}
               onKeyDown={handleKeyDown}

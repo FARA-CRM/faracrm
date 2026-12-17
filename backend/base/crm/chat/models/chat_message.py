@@ -266,9 +266,6 @@ class ChatMessage(AuditMixin, PolymorphicParentMixin):
         data["author"] = author
         # Связи у свежей записи — объекты с одним id; в событие идут id.
         data["parent_id"] = getattr(self.parent_id, "id", self.parent_id)
-        data["connector_id"] = getattr(
-            self.connector_id, "id", self.connector_id
-        )
         data.update(tags)
         body = data["body"] or ""
         if len(body) > WS_BODY_LIMIT:
@@ -300,7 +297,9 @@ class ChatMessage(AuditMixin, PolymorphicParentMixin):
             "is_edited": self.is_edited,
             "is_read": is_read,
             "parent_id": self.parent_id,
-            "connector_id": self.connector_id,
+            "connector_id": getattr(
+                self.connector_id, "id", self.connector_id
+            ),
             "connector_type": self.connector_type,
             "author": self.author,
             "attachments": attachments,
@@ -450,6 +449,7 @@ class ChatMessage(AuditMixin, PolymorphicParentMixin):
                     res_model="chat_message",
                     res_id=message.id,
                     is_voice=file.is_voice,
+                    is_video_note=file.is_video_note,
                 )
                 for file in files
             ]
@@ -605,6 +605,7 @@ class ChatMessage(AuditMixin, PolymorphicParentMixin):
         limit: int = 50,
         before_id: int | None = None,
         include_deleted: bool = False,
+        connector_id: int | None = None,
     ):
         """
         Получить сообщения чата с пагинацией.
@@ -625,6 +626,8 @@ class ChatMessage(AuditMixin, PolymorphicParentMixin):
 
         if before_id:
             filter_conditions.append(("id", "<", before_id))
+        if connector_id is not None:
+            filter_conditions.append(("connector_id", "=", connector_id))
 
         messages = await self.search(
             filter=filter_conditions,

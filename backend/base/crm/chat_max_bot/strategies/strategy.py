@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, Tuple
 
 import httpx
 
+from backend.base.crm.chat.recordings import encode_recording
 from backend.base.crm.chat.strategies.strategy import ChatStrategyBase
 from .adapter import MaxBotMessageAdapter
 
@@ -91,6 +92,21 @@ class MaxBotStrategy(ChatStrategyBase):
                 f"{message or response.text}"
             )
         return result if isinstance(result, dict) else {}
+
+    async def private_dialog_matches(self, connector: "ChatConnector", chat_id: int, user_id: int) -> bool:
+        if not connector.access_token:
+            return False
+        async with httpx.AsyncClient(timeout=8.0, follow_redirects=False) as client:
+            response = await client.get(self._api_url(connector, f"chats/{chat_id}"), headers=self._headers(connector))
+        if response.status_code in (403, 404):
+            return False
+        response.raise_for_status()
+        chat = response.json()
+        if not isinstance(chat, dict):
+            return False
+        user = chat.get("dialog_with_user")
+        return (chat.get("type") == "dialog" and chat.get("status") == "active" and chat.get("chat_id") == chat_id
+                and isinstance(user, dict) and user.get("user_id") == user_id and user.get("is_bot") is not True)
 
     async def get_or_generate_token(
         self, connector: "ChatConnector"
@@ -290,9 +306,18 @@ class MaxBotStrategy(ChatStrategyBase):
         if content is None:
             raise ValueError("Attachment has no content")
 
+        file_name = attachment.name
+        if attachment.is_video_note:
+            content = await encode_recording(content, video=True)
+            file_name, mimetype, att_type = (
+                "video-note.mp4",
+                "video/mp4",
+                "video",
+            )
+
         # Шаг 1 + 2: загрузка файла, получаем payload для attachments.
         payload = await self._upload_attachment(
-            connector, att_type, attachment.name, content, mimetype
+            connector, att_type, file_name, content, mimetype
         )
 
         # Шаг 3: отправка сообщения с вложением (с ретраями на not.ready).
@@ -334,6 +359,40 @@ class MaxBotStrategy(ChatStrategyBase):
         raise ValueError(
             f"MAX sendMessage(file) failed after retries: {last_error}"
         )
+
+    async def acknowledge_catalog_order(self, connector, callback_id: str):
+        async with httpx.AsyncClient(timeout=self.TIMEOUT) as client:
+            response = await client.post(
+                self._api_url(connector, "answers"), params={"callback_id": callback_id},
+                headers=self._headers(connector), json={"notification": "Заявка на заказ записана"},
+            )
+        self._raise_for_error(response, "answers")
+
+    async def catalog_preview(self, connector, chat_key, attachment, caption, keyboard, callback_id=None):
+        kind = self._attachment_type(attachment.mimetype)
+        payload = await self._upload_attachment(connector, kind, attachment.name, attachment.content, attachment.mimetype)
+        content = [{"type": kind, "payload": payload}]
+        if keyboard:
+            content.append({"type": "inline_keyboard", "payload": {"buttons": keyboard}})
+        message = {"text": caption, "attachments": content, "notify": not bool(callback_id)}
+        path, params, body = ("answers", {"callback_id": callback_id}, {"message": message}) if callback_id else (
+            "messages", {"chat_id": chat_key}, message,
+        )
+        async with httpx.AsyncClient(timeout=self.TIMEOUT) as client:
+            for attempt in range(self.UPLOAD_RETRY):
+                response = await client.post(
+                    self._api_url(connector, path), params=params, headers=self._headers(connector), json=body,
+                )
+                if response.status_code < 400:
+                    result = self._raise_for_error(response, path)
+                    if not callback_id:
+                        return self._extract_mid(result)
+                    if result.get("success"):
+                        return None
+                if "not.ready" not in response.text or attempt + 1 == self.UPLOAD_RETRY:
+                    self._raise_for_error(response, path)
+                    raise ValueError("MAX did not acknowledge the preview update")
+                await asyncio.sleep(self.UPLOAD_RETRY_DELAY)
 
     async def _upload_attachment(
         self,

@@ -70,6 +70,12 @@ class TasksApp(App):
         },
     }
 
+    @staticmethod
+    def mcp_tools():
+        from .mcp_tools import TOOLS
+
+        return TOOLS
+
     async def post_init(self, app: "FastAPI"):
         env: "Environment" = app.state.env
 

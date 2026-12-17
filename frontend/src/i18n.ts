@@ -2,12 +2,17 @@ import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import LanguageDetector from 'i18next-browser-languagedetector';
 import dayjs from 'dayjs';
+import { interfaceLanguage, loadSession } from '@/services/auth/sessionStorage';
 import 'dayjs/locale/ru';
 import 'dayjs/locale/en';
 
 // ============ Глобальные переводы ============
+import enMcp from './fara_mcp/locales/en.json';
+import ruMcp from './fara_mcp/locales/ru.json';
 import enCommon from './locales/en/common.json';
 import ruCommon from './locales/ru/common.json';
+import ruVideoGeneration from './fara_video_generation/locales/ru.json';
+import enVideoGeneration from './fara_video_generation/locales/en.json';
 
 // ============ Модульные переводы ============
 // fara_users
@@ -123,6 +128,7 @@ import ruContract from './fara_contract/locales/ru.json';
 const resources = {
   en: {
     common: enCommon,
+    mcp: enMcp,
     // Объединяем все модульные переводы
     users: enUsers,
     products: enProducts,
@@ -132,6 +138,7 @@ const resources = {
     partners: enPartners,
     sales: enSales,
     leads: enLeads,
+    video_generation: enVideoGeneration,
     company: enCompany,
     chat: enChat,
     cron: enCron,
@@ -154,6 +161,7 @@ const resources = {
   },
   ru: {
     common: ruCommon,
+    mcp: ruMcp,
     users: ruUsers,
     products: ruProducts,
     security: ruSecurity,
@@ -162,6 +170,7 @@ const resources = {
     partners: ruPartners,
     sales: ruSales,
     leads: ruLeads,
+    video_generation: ruVideoGeneration,
     company: ruCompany,
     chat: ruChat,
     cron: ruCron,
@@ -189,6 +198,10 @@ i18n
   .use(initReactI18next)
   .init({
     resources,
+    lng: interfaceLanguage(loadSession()?.user_id?.lang_code),
+    supportedLngs: ['en', 'ru'],
+    load: 'languageOnly',
+    initAsync: false,
     fallbackLng: 'ru',
     defaultNS: 'common',
     ns: [
@@ -242,6 +255,7 @@ const syncDayjsLocale = (lng: string) => {
   // i18next может отдать 'en-US', dayjs знает 'en' — берём первую часть
   const short = (lng || 'en').split('-')[0];
   dayjs.locale(short);
+  document.documentElement.lang = short;
 };
 syncDayjsLocale(i18n.language);
 i18n.on('languageChanged', syncDayjsLocale);

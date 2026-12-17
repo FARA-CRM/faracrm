@@ -3,6 +3,7 @@ import { Paper, Title, Stack, Divider, Box, Collapse } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import { IconChevronDown, IconChevronRight } from '@tabler/icons-react';
 import classes from './FormLayout.module.css';
+import { FormSectionDetails } from './FormSectionDetails';
 
 interface FormSectionProps {
   title?: string;
@@ -10,6 +11,8 @@ interface FormSectionProps {
   children: ReactNode;
   collapsible?: boolean;
   defaultOpened?: boolean;
+  presentation?: 'paper' | 'details';
+  preferenceKey?: string;
   withBorder?: boolean;
   withPadding?: boolean;
 }
@@ -29,6 +32,8 @@ export function FormSection({
   children,
   collapsible = false,
   defaultOpened = true,
+  presentation = 'paper',
+  preferenceKey,
   withBorder = true,
   withPadding = true,
 }: FormSectionProps) {
@@ -39,6 +44,15 @@ export function FormSection({
       {children}
     </Stack>
   );
+
+  if (presentation === 'details' && title) {
+    return (
+      <FormSectionDetails title={title} icon={icon} preferenceKey={preferenceKey}
+        defaultOpened={defaultOpened} withBorder={withBorder} padding={withPadding ? 'sm' : 0} sectionMargin>
+        {content}
+      </FormSectionDetails>
+    );
+  }
 
   if (!title && !withBorder) {
     return <Box className={classes.section}>{content}</Box>;

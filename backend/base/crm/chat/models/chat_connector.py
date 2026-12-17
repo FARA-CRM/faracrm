@@ -108,6 +108,12 @@ class ChatConnector(AuditMixin, DotModel):
         description="URL API коннектора (например, https://api.telegram.org)",
     )
 
+    telegram_receive_mode: str = Selection(
+        options=[("webhook", "Webhook"), ("external_polling", "External polling")],
+        default="webhook",
+        description="Telegram inbound delivery mode",
+    )
+
     # Webhook настройки. Адрес содержит хеш, поэтому role_read на обоих:
     # прочитав их, можно подделать входящий вебхук.
     webhook_url: str | None = Char(

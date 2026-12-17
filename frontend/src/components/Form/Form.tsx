@@ -1,3 +1,6 @@
+import { useTranslation } from 'react-i18next';
+import { RecordRelatedPanels } from './Panels/RecordRelatedPanels';
+import recordClasses from './RecordForm.module.css';
 import {
   BaseQueryFn,
   TypedUseQueryHookResult,
@@ -5,8 +8,8 @@ import {
 import { useLocation, useParams } from 'react-router-dom';
 import { useForm, UseFormReturnType } from '@mantine/form';
 
-import { useEffect, useMemo, useState, useCallback } from 'react';
-import { Box, Drawer } from '@mantine/core';
+import { useEffect, useMemo, useState, useCallback, type ComponentType, type ReactNode } from 'react';
+import { Alert, Box, Button, Center, Drawer, Loader } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import {
   useReadDefaultValuesQuery,
@@ -33,11 +36,24 @@ import { getExtensionFields, ExtensionsContext } from '@/shared/extensions';
 import { useModelExtensions } from '@/shared/extensions/useModelExtensions';
 import { FormPanelSide, PanelType } from './Panels';
 import { FormWrap } from './FormWrap';
+import { useTrackUnsavedForm } from './unsavedForms';
 import { useFormFieldProviders, withRequired } from './formFieldProviders';
+
+export interface RecordFormLayoutProps {
+  recordId: string;
+  record?: FaraRecord;
+  loadFailed: boolean;
+  toolbar: ReactNode;
+  form: ReactNode;
+}
 
 export const Form = <RecordType extends FaraRecord>({
   model,
+  embeddedRecordId,
+  recordLayout: RecordLayout,
+  recordCards = false,
   isCreateForm,
+  createPrefill,
   parentFieldName,
   parentForm,
   modalClose,
@@ -48,9 +64,14 @@ export const Form = <RecordType extends FaraRecord>({
   labelPosition = 'left',
   labelWidth = 160,
   actions,
+  pollingInterval,
 }: {
   model: string;
+  embeddedRecordId?: string;
+  recordCards?: boolean;
+  recordLayout?: ComponentType<RecordFormLayoutProps>;
   isCreateForm?: boolean;
+  createPrefill?: Partial<RecordType>;
   parentFieldName?: string;
   parentForm?: UseFormReturnType<FaraRecord>;
   parentId?: number;
@@ -62,15 +83,16 @@ export const Form = <RecordType extends FaraRecord>({
   labelPosition?: LabelPosition;
   labelWidth?: number | string;
   actions?: React.ReactNode;
+  pollingInterval?: number;
 }) => {
+  const { t } = useTranslation('common');
   const { pathname } = useLocation();
   const [fieldsServer, setFieldsServer] = useState<
     Record<string, GetFormField>
   >({});
-  const [childrenNew, setChildrenNew] = useState<React.ReactNode[]>([]);
-  const { id } = useParams<{ id: string }>();
-  isCreateForm =
-    isCreateForm || id === undefined || pathname.includes('/create');
+  const { id: routeId } = useParams<{ id: string }>();
+  const id = embeddedRecordId ?? routeId;
+  isCreateForm = !!isCreateForm || (!embeddedRecordId && (id === undefined || pathname.includes('/create')));
   // здесь проверить условие one2many и many2many
   // для добавления вложенных полей
   // форма отправляет список полей в запросе
@@ -135,11 +157,11 @@ export const Form = <RecordType extends FaraRecord>({
 
   // Ждём загрузки расширений перед запросом данных,
   // чтобы fieldsList содержал все поля включая поля из расширений
-  const { data } = useReadQuery(
+  const { data, isError, refetch } = useReadQuery(
     {
       ...params,
     },
-    { skip: isCreateForm || !extensionsLoaded || !provided.ready },
+    { skip: isCreateForm || !extensionsLoaded || !provided.ready, pollingInterval },
   ) as TypedUseQueryHookResult<ReadResult<RecordType>, ReadParams, BaseQueryFn>;
 
   const { data: dataDefault } = useReadDefaultValuesQuery(
@@ -175,6 +197,8 @@ export const Form = <RecordType extends FaraRecord>({
     // }),
   });
 
+  useTrackUnsavedForm(model, !!embeddedRecordId, form.isDirty);
+
   // Onchange хук - обрабатывает изменения полей с @onchange декоратором
   const { handleFieldChange, onchangeFields } = useOnchange(
     model,
@@ -184,7 +208,26 @@ export const Form = <RecordType extends FaraRecord>({
 
   // Panel state (активности / сообщения / вложения)
   const [activePanel, setActivePanel] = useState<PanelType>(null);
-  const showPanels = !isCreateForm && id && !modalClose && !parentForm;
+  const showPanels = !RecordLayout && !embeddedRecordId && !isCreateForm && id && !modalClose && !parentForm;
+  type RelatedPanel = NonNullable<PanelType>;
+  const [related, setRelated] = useState<{ id?: string; opened: RelatedPanel[]; visited: RelatedPanel[] }>({
+    opened: [], visited: [],
+  });
+  const relatedForRecord = related.id === id ? related : { opened: [], visited: [] };
+  const toggleRelated = (panel: PanelType) => {
+    if (!panel) return;
+    setRelated(previous => {
+      const current = previous.id === id ? previous : { opened: [], visited: [] };
+      return {
+        id,
+        opened: current.opened.includes(panel)
+          ? current.opened.filter(item => item !== panel)
+          : [...current.opened, panel],
+        visited: current.visited.includes(panel) ? current.visited : [...current.visited, panel],
+      };
+    });
+  };
+
 
   const handleTogglePanel = useCallback((panel: PanelType) => {
     setActivePanel(prev => (prev === panel ? null : panel));
@@ -222,16 +265,17 @@ export const Form = <RecordType extends FaraRecord>({
       // }
 
       form.resetDirty(formData.data);
-      // form.resetDirty(form.getValues());
+      // Prefilled values are explicit inputs, so create must submit them.
+      if (isCreateForm && createPrefill) form.setValues(createPrefill);
 
-      const components = getComponentsFromChildren(
-        children,
-        formData.fields,
-        model,
-      );
-      setChildrenNew(components);
     }
-  }, [data, dataDefault]);
+  }, [data, dataDefault, isCreateForm, createPrefill]);
+
+  const fieldDefinitions = (data ?? dataDefault)?.fields;
+  const childrenNew = useMemo(
+    () => fieldDefinitions ? getComponentsFromChildren(children, fieldDefinitions, model) : [],
+    [children, fieldDefinitions, model],
+  );
 
   // Подписи из разметки — для списка незаполненных полей при сохранении
   const labels = useMemo(() => getFieldLabels(children), [children]);
@@ -242,6 +286,8 @@ export const Form = <RecordType extends FaraRecord>({
     () => ({
       model,
       fields: fieldsServer,
+      embeddedRecordId,
+      compactLayout: !!RecordLayout,
       labels,
       setFields: setFieldsServer,
       handleFieldChange,
@@ -251,6 +297,8 @@ export const Form = <RecordType extends FaraRecord>({
     [
       model,
       fieldsServer,
+      embeddedRecordId,
+      RecordLayout,
       labels,
       setFieldsServer,
       handleFieldChange,
@@ -262,78 +310,112 @@ export const Form = <RecordType extends FaraRecord>({
   // Mobile detection для панели: Drawer вместо inline
   const isMobile = useMediaQuery('(max-width: 575px)');
 
+  const toolbar = (
+    <Toolbar
+      model={model}
+      id={id}
+      embedded={!!embeddedRecordId}
+      hideViewSwitcher={!!RecordLayout}
+      hideRecordNavigation={!!RecordLayout}
+      isCreateForm={isCreateForm}
+      // fieldsClient={fieldsClient}
+      relatedFieldO2M={relatedFieldO2M}
+      parentFieldName={parentFieldName}
+      parentForm={parentForm}
+      parentId={parentId}
+      modalClose={modalClose}
+      onCreated={onCreated}
+      actions={actions}
+      activePanel={activePanel}
+      openedPanels={recordCards ? relatedForRecord.opened : undefined}
+      recordTitle={recordCards ? String(data?.data?.name || t(isCreateForm ? 'newRecord' : 'record')) : undefined}
+      onTogglePanel={showPanels ? (recordCards ? toggleRelated : handleTogglePanel) : undefined}
+    />
+  );
+  const formBody = (
+    !!Object.keys(fieldsServer).length && !!childrenNew.length && (
+      <form>
+        <FormWrap layoutFields={layoutFields}>
+          {childrenNew}
+        </FormWrap>
+      </form>
+    )
+  );
+
   return (
     <FormFieldsContext.Provider value={formFieldsContextValue}>
       <FormSettingsProvider
-        labelPosition={labelPosition}
+        labelPosition={embeddedRecordId || RecordLayout || recordCards ? 'top' : labelPosition}
         labelWidth={labelWidth}>
         <FormProvider form={form}>
           <ExtensionsContext.Provider value={model}>
             {provided.providers}
-            <Box
-              style={{ display: 'flex', height: '100%', overflow: 'hidden' }}>
-              {/* Main form area */}
-              <Box style={{ flex: 1, minWidth: 0, overflow: 'auto' }}>
-                <Toolbar
-                  model={model}
-                  id={id}
-                  isCreateForm={isCreateForm}
-                  // fieldsClient={fieldsClient}
-                  relatedFieldO2M={relatedFieldO2M}
-                  parentFieldName={parentFieldName}
-                  parentForm={parentForm}
-                  parentId={parentId}
-                  modalClose={modalClose}
-                  onCreated={onCreated}
-                  actions={actions}
-                  activePanel={activePanel}
-                  onTogglePanel={showPanels ? handleTogglePanel : undefined}
-                />
-                {!!Object.keys(fieldsServer).length && !!childrenNew.length && (
-                  <form>
-                    <FormWrap layoutFields={layoutFields}>
-                      {childrenNew}
-                    </FormWrap>
-                  </form>
-                )}
-              </Box>
+            {RecordLayout && id ? (
+              <RecordLayout recordId={id} record={data?.data} loadFailed={isError} toolbar={toolbar} form={formBody} />
+            ) : recordCards ? (
+              <div className={recordClasses.record}>
+                {toolbar}
+                <div className={recordClasses.body}>
+                  <div className={recordClasses.fields}>{formBody}</div>
+                  {showPanels && <RecordRelatedPanels model={model} id={Number(id)}
+                    opened={relatedForRecord.opened} visited={relatedForRecord.visited} onClose={toggleRelated} />}
+                </div>
+              </div>
+            ) : (
+              <Box
+                style={{ display: 'flex', height: '100%', overflow: 'hidden' }}>
+                {/* Main form area */}
+                <Box style={{ flex: 1, minWidth: 0, overflow: 'auto' }}>
+                  {embeddedRecordId && !data ? (
+                    isError ? (
+                      <Alert color="red" m="sm" title="Не удалось загрузить запись">
+                        <Button variant="default" size="xs" onClick={refetch}>Повторить</Button>
+                      </Alert>
+                    ) : (
+                      <Center p="md" role="status" aria-label="Загрузка записи"><Loader size="sm" /></Center>
+                    )
+                  ) : (
+                    <>{toolbar}{formBody}</>
+                  )}
+                </Box>
 
-              {/* Side panel — mobile: bottom Drawer, desktop: inline resizable */}
-              {showPanels &&
-                activePanel &&
-                (isMobile ? (
-                  <Drawer
-                    opened={!!activePanel}
-                    onClose={handleClosePanel}
-                    position="bottom"
-                    size="85%"
-                    withOverlay
-                    overlayProps={{ backgroundOpacity: 0.35 }}
-                    styles={{
-                      content: { borderRadius: '16px 16px 0 0' },
-                      body: {
-                        padding: 0,
-                        height: '100%',
-                        display: 'flex',
-                        flexDirection: 'column',
-                      },
-                    }}>
+                {/* Side panel — mobile: bottom Drawer, desktop: inline resizable */}
+                {showPanels &&
+                  activePanel &&
+                  (isMobile ? (
+                    <Drawer
+                      opened={!!activePanel}
+                      onClose={handleClosePanel}
+                      position="bottom"
+                      size="85%"
+                      withOverlay
+                      overlayProps={{ backgroundOpacity: 0.35 }}
+                      styles={{
+                        content: { borderRadius: '16px 16px 0 0' },
+                        body: {
+                          padding: 0,
+                          height: '100%',
+                          display: 'flex',
+                          flexDirection: 'column',
+                        },
+                      }}>
+                      <FormPanelSide
+                        resModel={model}
+                        resId={Number(id)}
+                        activePanel={activePanel}
+                        onClose={handleClosePanel}
+                      />
+                    </Drawer>
+                  ) : (
                     <FormPanelSide
                       resModel={model}
                       resId={Number(id)}
                       activePanel={activePanel}
                       onClose={handleClosePanel}
                     />
-                  </Drawer>
-                ) : (
-                  <FormPanelSide
-                    resModel={model}
-                    resId={Number(id)}
-                    activePanel={activePanel}
-                    onClose={handleClosePanel}
-                  />
-                ))}
-            </Box>
+                  ))}
+              </Box>
+            )}
           </ExtensionsContext.Provider>
         </FormProvider>
       </FormSettingsProvider>

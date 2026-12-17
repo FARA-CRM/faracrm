@@ -14,6 +14,7 @@ import {
   IconMessageCircle,
   IconPhone,
 } from '@tabler/icons-react';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { useSearchQuery } from '@/services/api/crudApi';
 import {
@@ -61,9 +62,11 @@ export function FormPanelsBadges({
   resModel,
   resId,
   activePanel,
+  openedPanels,
   onToggle,
 }: FormPanelsProps & {
   activePanel: PanelType;
+  openedPanels?: PanelType[];
   onToggle: (panel: PanelType) => void;
 }) {
   const { t } = useTranslation(['activity', 'common']);
@@ -151,18 +154,13 @@ export function FormPanelsBadges({
 
   // Иконка серая, если по этой вкладке ничего нет. Иначе — акцент
   // цветом через ActionIcon color (bleed при subtle variant сильный).
-  const iconColor = (count: number, active: string) =>
-    activePanel === active ? undefined : count > 0 ? 'blue' : 'gray';
+  const isOpen = (panel: PanelType) => openedPanels?.includes(panel) ?? activePanel === panel;
+  const iconColor = (count: number, active: PanelType) =>
+    isOpen(active) ? undefined : count > 0 ? 'blue' : 'gray';
 
   // messages-панель = record-чат внутренних заметок команды → «Заметки».
   // Клиентская переписка вынесена в отдельную панель «Лента» (feed).
-  const panelTitle: Record<string, string> = {
-    activities: t('activity:menu.activity', 'Активности'),
-    messages: t('common:notes', 'Заметки'),
-    attachments: t('common:attachments', 'Вложения'),
-    feed: t('common:client_chat', 'Чат'),
-    calls: t('common:calls', 'Звонки'),
-  };
+
 
   return (
     <Group gap={4}>
@@ -174,11 +172,12 @@ export function FormPanelsBadges({
           color="orange"
           offset={4}>
           <ActionIcon
-            variant={activePanel === 'activities' ? 'filled' : 'subtle'}
+            variant={isOpen('activities') ? 'filled' : 'subtle'}
             color={iconColor(activityCount, 'activities')}
             size="md"
             onClick={() => onToggle('activities')}
-            title={panelTitle.activities}>
+            aria-label={recordPanelTitle(t, 'activities')} aria-pressed={isOpen('activities')}
+            title={recordPanelTitle(t, 'activities')}>
             <IconBell size={18} />
           </ActionIcon>
         </Indicator>
@@ -192,11 +191,12 @@ export function FormPanelsBadges({
           color="blue"
           offset={4}>
           <ActionIcon
-            variant={activePanel === 'messages' ? 'filled' : 'subtle'}
+            variant={isOpen('messages') ? 'filled' : 'subtle'}
             color={iconColor(messageCount, 'messages')}
             size="md"
             onClick={() => onToggle('messages')}
-            title={panelTitle.messages}>
+            aria-label={recordPanelTitle(t, 'messages')} aria-pressed={isOpen('messages')}
+            title={recordPanelTitle(t, 'messages')}>
             <IconNotes size={18} />
           </ActionIcon>
         </Indicator>
@@ -206,11 +206,12 @@ export function FormPanelsBadges({
           показываем (v1): unread ленты считается отдельно, бейдж без числа. */}
       {feedEnabled && (
         <ActionIcon
-          variant={activePanel === 'feed' ? 'filled' : 'subtle'}
-          color={activePanel === 'feed' ? undefined : 'gray'}
+          variant={isOpen('feed') ? 'filled' : 'subtle'}
+          color={isOpen('feed') ? undefined : 'gray'}
           size="md"
           onClick={() => onToggle('feed')}
-          title={panelTitle.feed}>
+          aria-label={recordPanelTitle(t, 'feed')} aria-pressed={isOpen('feed')}
+            title={recordPanelTitle(t, 'feed')}>
           <IconMessageCircle size={18} />
         </ActionIcon>
       )}
@@ -225,11 +226,12 @@ export function FormPanelsBadges({
           color="grape"
           offset={4}>
           <ActionIcon
-            variant={activePanel === 'calls' ? 'filled' : 'subtle'}
+            variant={isOpen('calls') ? 'filled' : 'subtle'}
             color={iconColor(callCount, 'calls')}
             size="md"
             onClick={() => onToggle('calls')}
-            title={panelTitle.calls}>
+            aria-label={recordPanelTitle(t, 'calls')} aria-pressed={isOpen('calls')}
+            title={recordPanelTitle(t, 'calls')}>
             <IconPhone size={18} />
           </ActionIcon>
         </Indicator>
@@ -242,11 +244,12 @@ export function FormPanelsBadges({
         color="green"
         offset={4}>
         <ActionIcon
-          variant={activePanel === 'attachments' ? 'filled' : 'subtle'}
+          variant={isOpen('attachments') ? 'filled' : 'subtle'}
           color={iconColor(attachmentCount, 'attachments')}
           size="md"
           onClick={() => onToggle('attachments')}
-          title={panelTitle.attachments}>
+          aria-label={recordPanelTitle(t, 'attachments')} aria-pressed={isOpen('attachments')}
+            title={recordPanelTitle(t, 'attachments')}>
           <IconPaperclip size={18} />
         </ActionIcon>
       </Indicator>
@@ -325,13 +328,7 @@ export function FormPanelSide({
 
   if (!activePanel) return null;
 
-  const panelTitles: Record<string, string> = {
-    activities: t('activity:menu.activity', 'Активности'),
-    messages: t('common:notes', 'Заметки'),
-    attachments: t('common:attachments', 'Вложения'),
-    feed: t('common:client_chat', 'Чат'),
-    calls: t('common:calls', 'Звонки'),
-  };
+
 
   // Панели с собственным скроллом (чат-подобные) рендерятся без падинга и
   // без внешнего overflow — они управляют прокруткой сами.
@@ -401,7 +398,7 @@ export function FormPanelSide({
             flexShrink: 0,
           }}>
           <Text size="sm" fw={600}>
-            {panelTitles[activePanel]}
+            {recordPanelTitle(t, activePanel)}
           </Text>
           <CloseButton size="sm" onClick={onClose} />
         </Group>
@@ -417,23 +414,30 @@ export function FormPanelSide({
             flexDirection: 'column',
             minHeight: 0,
           }}>
-          {activePanel === 'activities' && (
-            <ActivityPanel resModel={resModel} resId={resId} />
-          )}
-          {activePanel === 'messages' && (
-            <MessagesPanel resModel={resModel} resId={resId} />
-          )}
-          {activePanel === 'feed' && (
-            <PartnerChatPanel resModel={resModel} resId={resId} />
-          )}
-          {activePanel === 'calls' && (
-            <CallsPanel resModel={resModel} resId={resId} />
-          )}
-          {activePanel === 'attachments' && (
-            <AttachmentsPanel resModel={resModel} resId={resId} />
-          )}
+          <RecordPanelContent resModel={resModel} resId={resId} panel={activePanel} />
         </Box>
       </Box>
     </Box>
   );
+}
+
+export function recordPanelTitle(t: TFunction<['activity', 'common']>, panel: NonNullable<PanelType>) {
+  return {
+    activities: t('activity:menu.activity', 'Активности'),
+    messages: t('common:notes', 'Заметки'),
+    attachments: t('common:attachments', 'Вложения'),
+    feed: t('common:client_chat', 'Чат'),
+    calls: t('common:calls', 'Звонки'),
+  }[panel];
+}
+
+export function RecordPanelContent({ resModel, resId, panel }: FormPanelsProps & { panel: NonNullable<PanelType> }) {
+  const Component = {
+    activities: ActivityPanel,
+    messages: MessagesPanel,
+    attachments: AttachmentsPanel,
+    feed: PartnerChatPanel,
+    calls: CallsPanel,
+  }[panel];
+  return <Component resModel={resModel} resId={resId} />;
 }

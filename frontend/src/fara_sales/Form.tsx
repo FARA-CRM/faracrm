@@ -1,3 +1,6 @@
+import { useParams } from 'react-router-dom';
+import { useWorkspaceLayout } from '@/components/ModernTheme/ThemeContext';
+import { SalesRecordLayout } from './SalesRecordLayout';
 import { Form } from '@/components/Form/Form';
 import { Field } from '@/components/List/Field';
 import { ViewFormProps } from '@/route/type';
@@ -14,6 +17,8 @@ import {
   FormTabs,
   FormTab,
 } from '@/components/Form/Layout';
+import { useAppInstalled } from '@/hooks/useInstalledApps';
+import './OrderPaymentsTab';
 import { SalesTotalsSummary } from './TotalsSummary';
 import {
   IconShoppingCart,
@@ -34,23 +39,32 @@ import { useTranslation } from 'react-i18next';
  */
 export function ViewFormSales(props: ViewFormProps) {
   const { t } = useTranslation('sales');
+  const { id } = useParams<{ id: string }>();
+  const workspaceLayout = useWorkspaceLayout();
+  const standaloneOrder = workspaceLayout && !!id && !props.embeddedRecordId && !props.isCreateForm
+    && !props.modalClose && !props.parentForm;
+  const sectionLayout = standaloneOrder || (workspaceLayout && !!props.embeddedRecordId);
+  const paymentsInstalled = useAppInstalled('payment_sales');
 
   // Кнопка «Печать» — у тулбара формы, отдельно подключать не нужно
   return (
-    <Form<SaleRecord> model="sales" {...props} actions={<CopyRecordButton />}>
+    <Form<SaleRecord> model="sales" {...props} actions={<CopyRecordButton />}
+      recordLayout={standaloneOrder ? SalesRecordLayout : undefined}>
       {/* Основная информация */}
       <FormSection
-        title="Основная информация"
+        title={t('form.main')}
+        presentation={sectionLayout ? 'details' : undefined}
+        preferenceKey="general"
         icon={<IconShoppingCart size={18} />}>
         <FormRow cols={3}>
-          <Field name="name" label="Номер заказа" />
+          <Field name="name" label={t('sales.name')} />
           {/* Воронка — свой набор стадий и свой канбан. Смена воронки на
               бэкенде переводит заказ на первую стадию новой воронки (см.
               funnel_mixin.py); стадии в списке — только этой воронки. */}
-          <Field name="funnel_id" label="Воронка" quickCreate required />
+          <Field name="funnel_id" label={t('sales.funnel_id')} quickCreate required />
           <Field
             name="stage_id"
-            label="Стадия"
+            label={t('sales.stage_id')}
             filter={(values: Record<string, any>) => {
               const funnel = values.funnel_id;
               const funnelId =
@@ -60,33 +74,40 @@ export function ViewFormSales(props: ViewFormProps) {
           />
         </FormRow>
         <FormRow cols={2}>
-          <Field name="partner_id" label="Клиент" quickCreate />
+          <Field name="partner_id" label={t('form.customer')} quickCreate />
           <FieldContacts
             name="contact_ids"
-            label="Контакты"
+            label={t('sales.contact_ids')}
             parentField="partner_id"
             parentModel="partners"
           />
         </FormRow>
         <FormRow cols={2}>
-          <Field name="date_order" label="Дата заказа" />
-          <Field name="user_id" label="Менеджер" />
+          <Field name="date_order" label={t('sales.date_order')} />
+          <Field name="user_id" label={t('sales.user_id')} />
         </FormRow>
         <FormRow cols={2}>
-          <Field name="progress" label="Прогресс" widget="progress" />
+          <Field name="progress" label={t('sales.progress')} widget="progress" />
         </FormRow>
       </FormSection>
 
       {/* Вкладки */}
-      <FormTabs defaultTab="lines">
+      <FormTabs defaultTab="lines" presentation={sectionLayout ? 'sections' : 'tabs'}>
+        {paymentsInstalled && (
+          <FormTab
+            name="payments"
+            label={t('payments.title')}
+            icon={<IconCurrencyDollar size={16} />}
+          />
+        )}
         <FormTab
           name="lines"
-          label="Позиции заказа"
+          label={t('sales.order_line_ids')}
           icon={<IconList size={16} />}>
           {/* Таблица позиций (~75%) слева, блок итогов (~25%) справа.
               FormRow=SimpleGrid(4 кол.), FormCol span 3 / span 1. */}
-          <FormRow cols={4}>
-            <FormCol span={3}>
+          <FormRow cols={standaloneOrder ? 1 : 4}>
+            <FormCol span={standaloneOrder ? 1 : 3}>
               <Field
                 name="order_line_ids"
                 label=""
@@ -137,21 +158,21 @@ export function ViewFormSales(props: ViewFormProps) {
 
         <FormTab
           name="info"
-          label="Доп. Информация"
+          label={t('form.details')}
           icon={<IconReceipt size={16} />}>
           <FormSection>
             <FormRow cols={2}>
-              <Field name="company_id" label="Компания" />
-              <Field name="active" label="Активен" />
+              <Field name="company_id" label={t('sales.company_id')} />
+              <Field name="active" label={t('sales.active')} />
             </FormRow>
             <FormRow cols={2}>
-              <Field name="origin" label="Источник" />
+              <Field name="origin" label={t('sales.origin')} />
               {/* <Field name="id" label="ID" /> */}
             </FormRow>
           </FormSection>
         </FormTab>
-        <FormTab name="notes" label="Заметки" icon={<IconReceipt size={16} />}>
-          <Field name="notes" label="Заметки" />
+        <FormTab name="notes" label={t('sales.notes')} icon={<IconReceipt size={16} />}>
+          <Field name="notes" label={t('sales.notes')} />
         </FormTab>
       </FormTabs>
     </Form>
@@ -219,7 +240,7 @@ export function ViewFormSaleLines(props: ViewFormProps) {
   const { t } = useTranslation('sales');
   return (
     <Form<SaleLineRecord> model="sale_line" {...props}>
-      <FormSection title="Позиция заказа" icon={<IconList size={18} />}>
+      <FormSection title={t('form.line')} icon={<IconList size={18} />}>
         <FormRow cols={2}>
           <Field name="sale_id" label={t('sale_line.sale_id')} />
           <Field name="sequence" label={t('sale_line.sequence')} />
@@ -234,7 +255,7 @@ export function ViewFormSaleLines(props: ViewFormProps) {
         </FormRow>
       </FormSection>
 
-      <FormSection title="Цены и количество" icon={<IconReceipt size={18} />}>
+      <FormSection title={t('form.pricesAndQuantity')} icon={<IconReceipt size={18} />}>
         <FormRow cols={3}>
           <Field
             name="product_uom_qty"
@@ -260,13 +281,14 @@ export function ViewFormSaleLines(props: ViewFormProps) {
  * Форма налога
  */
 export function ViewFormTax(props: ViewFormProps) {
+  const { t } = useTranslation('sales');
   return (
     <Form<TaxRecord> model="tax" {...props}>
-      <FormSection title="Налог" icon={<IconReceipt size={18} />}>
+      <FormSection title={t('sale_line.tax_id')} icon={<IconReceipt size={18} />}>
         <FormRow cols={2}>
           <Field name="id" label="ID" />
-          <Field name="name" label="Название" />
-          <Field name="amount" label="Ставка" />
+          <Field name="name" label={t('form.name')} />
+          <Field name="amount" label={t('tax.amount')} />
         </FormRow>
       </FormSection>
     </Form>
@@ -277,37 +299,38 @@ export function ViewFormTax(props: ViewFormProps) {
  * Форма стадии продажи
  */
 export function ViewFormSaleStage(props: ViewFormProps) {
+  const { t } = useTranslation('sales');
   return (
     <Form<SaleStageRecord> model="sale_stage" {...props}>
-      <FormSection title="Стадия" icon={<IconProgress size={18} />}>
+      <FormSection title={t('sales.stage_id')} icon={<IconProgress size={18} />}>
         <FormRow cols={2}>
-          <Field name="name" label="Название" />
-          <Field name="sequence" label="Последовательность" />
+          <Field name="name" label={t('form.name')} />
+          <Field name="sequence" label={t('sale_stage.sequence')} />
         </FormRow>
 
         <FormRow cols={2}>
           {/* Воронка стадии: канбан выбранной воронки показывает только её
               стадии. Без воронки стадия не попадёт ни в одну доску. */}
-          <Field name="funnel_id" label="Воронка" quickCreate required />
+          <Field name="funnel_id" label={t('sales.funnel_id')} quickCreate required />
         </FormRow>
 
         <FormRow cols={2}>
-          <Field name="progress_auto" label="Проставлять прогресс заказам" />
+          <Field name="progress_auto" label={t('form.orderProgress')} />
           <Field
             name="progress"
-            label="Прогресс по умолчанию"
+            label={t('sale_stage.progress')}
             widget="progress"
             enabledBy="progress_auto"
           />
         </FormRow>
       </FormSection>
 
-      <FormSection title="Настройки" icon={<IconPalette size={18} />}>
+      <FormSection title={t('form.settings')} icon={<IconPalette size={18} />}>
         <FormRow cols={2}>
-          <Field name="color" label="Цвет" />
-          <Field name="fold" label="Свёрнута в канбане" />
+          <Field name="color" label={t('sale_stage.color')} />
+          <Field name="fold" label={t('form.foldedInKanban')} />
         </FormRow>
-        <Field name="active" label="Активна" />
+        <Field name="active" label={t('sale_funnel.active')} />
       </FormSection>
     </Form>
   );

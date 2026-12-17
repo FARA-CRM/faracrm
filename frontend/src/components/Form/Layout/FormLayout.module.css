@@ -202,3 +202,35 @@
     width: 100%;
   }
 }
+
+.formCol { grid-column: span var(--form-column-span); }
+
+@container workspace-form (width < 576px) {
+  .formCol { grid-column: auto; }
+}
+
+.sectionTabs {
+  display: grid;
+  gap: var(--mantine-spacing-xs);
+}
+
+.sectionTab {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.sectionTabSummary {
+  display: flex;
+  align-items: center;
+  gap: var(--mantine-spacing-xs);
+  padding: var(--mantine-spacing-xs) var(--mantine-spacing-sm);
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+
+.sectionTabSummary::-webkit-details-marker { display: none; }
+.sectionTabSummary:hover { background: var(--mantine-color-default-hover); }
+.sectionTabChevron { margin-inline-start: auto; }
+.sectionTab:not([open]) .sectionTabChevron { transform: rotate(-90deg); }
+.sectionTabBody { border-top: 1px solid var(--mantine-color-default-border); }

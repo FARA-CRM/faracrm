@@ -16,9 +16,11 @@
  */
 
 import { useEffect, useState } from 'react';
-import { Loader, Center, Text, Stack, Button } from '@mantine/core';
+import { Anchor, Loader, Center, Text, Stack, Button } from '@mantine/core';
 import { IconMessagePlus } from '@tabler/icons-react';
 import { useSelector } from 'react-redux';
+import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router-dom';
 import { selectCurrentSession } from '@/slices/authSlice';
 import {
   useResolveRecordPartnerChatQuery,
@@ -36,6 +38,7 @@ interface PartnerChatPanelProps {
 }
 
 export function PartnerChatPanel({ resModel, resId }: PartnerChatPanelProps) {
+  const { t } = useTranslation('chat');
   const session = useSelector(selectCurrentSession);
   const currentUserId = session?.user_id?.id || 0;
   const currentUserName = session?.user_id?.name || '';
@@ -122,6 +125,15 @@ export function PartnerChatPanel({ resModel, resId }: PartnerChatPanelProps) {
         flex: '1 1 0%',
         minHeight: 0,
       }}>
+      <Anchor
+        component={Link}
+        to={`/chat?open=${chatId}`}
+        size="xs"
+        px="sm"
+        py={4}
+        style={{ alignSelf: 'flex-start' }}>
+        {t('openFullChat')}
+      </Anchor>
       <div
         style={{
           flex: 1,

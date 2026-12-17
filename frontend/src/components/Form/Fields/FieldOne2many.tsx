@@ -7,8 +7,8 @@ import {
   Text,
   Tooltip,
 } from '@mantine/core';
-import { FormFieldsContext, useFormContext } from '../FormContext';
-import { useNavigate, useParams } from 'react-router-dom';
+import { FormFieldsContext, useFormContext, useFormRecordId } from '../FormContext';
+import { useNavigate } from 'react-router-dom';
 import {
   Children,
   isValidElement,
@@ -98,7 +98,7 @@ export const FieldOne2many = <RecordType extends FaraRecord>({
   const { fields: fieldsServer } = useContext(FormFieldsContext);
   const form = useFormContext();
   const defaulValues = form.getValues()[name] || [];
-  const { id } = useParams<{ id: string }>();
+  const id = useFormRecordId();
 
   // Владелец записей для запроса: значение parentField из формы, иначе id
   // текущей записи из URL.
@@ -761,10 +761,10 @@ export const FieldOne2many = <RecordType extends FaraRecord>({
             // Styling
             styles={{
               header: {
-                backgroundColor: 'var(--mantine-color-gray-0)',
+                backgroundColor: 'var(--mantine-color-default-hover)',
               },
               pagination: {
-                borderTop: '1px solid var(--mantine-color-gray-3)',
+                borderTop: '1px solid var(--mantine-color-default-border)',
               },
             }}
           />

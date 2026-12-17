@@ -87,3 +87,8 @@
   background-color: var(--mantine-primary-color-filled);
   color: var(--mantine-primary-color-contrast, var(--mantine-color-white));
 }
+
+.container[data-embedded] {
+  border: 0;
+  border-radius: 0;
+}

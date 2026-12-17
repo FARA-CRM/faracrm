@@ -1,5 +1,6 @@
 {
   "menu": {
+    "settings": "Task settings",
     "tasks": "Tasks",
     "task": "Tasks",
     "project": "Projects",

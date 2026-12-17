@@ -49,6 +49,26 @@ export {
 
 const menuTree: GroupConfig[] = [
   {
+    group: 'video_generation',
+    submenus: [
+      {
+        model: 'video_generation',
+        requiredApp: 'video_generation',
+        visibleForRoles: ['system_admin', 'video_generation_viewer', 'video_generation_operator'],
+      },
+      {
+        id: 'neurocreator_settings',
+        Icon: IconSettings,
+        labelKey: 'video_generation:menu.settings',
+        defaultCollapsed: true,
+        submenus: [
+          { model: 'video_minimax_settings', adminOnly: true, requiredApp: 'video_minimax' },
+          { model: 'video_kling_settings', adminOnly: true, requiredApp: 'video_kling' },
+        ],
+      },
+    ],
+  },
+  {
     group: 'communication',
     submenus: [
       // Разделы и фильтры чатов — квадраты сайдбара и чипы над списком.
@@ -57,6 +77,13 @@ const menuTree: GroupConfig[] = [
         to: '/chat',
         label: 'Чаты',
         labelKey: 'chat:menu.chats',
+      },
+      {
+        id: 'menu_chat_bots',
+        to: '/chat-bots',
+        label: 'Чат-боты',
+        labelKey: 'chat:menu.bots',
+        visibleForRoles: ['system_admin'],
       },
       // Контакты — прямой доступ из раздела "Общение".
       {
@@ -85,7 +112,26 @@ const menuTree: GroupConfig[] = [
 
   {
     group: 'stock',
-    submenus: [{ model: 'products' }, { model: 'category' }, { model: 'uom' }],
+    submenus: [
+      { model: 'products' }, { model: 'category' }, { model: 'uom' },
+      {
+        id: 'moroz_catalog', label: 'Видеосюжеты', Icon: IconSettings,
+        adminOnly: true, requiredApp: 'moroz_orders',
+        submenus: [
+          { id: 'moroz_story', to: '/moroz_story', label: 'Сюжеты' },
+          { id: 'moroz_bundle', to: '/moroz_bundle', label: 'Комплекты' },
+          { id: 'moroz_story_example', to: '/moroz_story_example', label: 'Примеры' },
+        ],
+      },
+      {
+        id: 'moroz_intake', label: 'Приём заказов', Icon: IconSettings,
+        adminOnly: true, requiredApp: 'moroz_orders',
+        submenus: [
+          { id: 'moroz_channel', to: '/moroz_channel', label: 'Каналы заказов' },
+          { id: 'moroz_moderator', to: '/moroz_moderator', label: 'Модераторы Telegram' },
+        ],
+      },
+    ],
   },
 
   {
@@ -116,7 +162,7 @@ const menuTree: GroupConfig[] = [
         id: 'category_proj_settings',
         Icon: IconSettings,
         label: 'Настройки',
-        labelKey: 'tasks:menu.task_stage',
+        labelKey: 'tasks:menu.settings',
         defaultCollapsed: true,
         submenus: [{ model: 'task_stage' }, { model: 'task_tag' }],
       },
@@ -269,6 +315,13 @@ const menuTree: GroupConfig[] = [
           { model: 'column_settings' },
           { model: 'form_settings' },
           { model: 'system_settings' },
+          {
+            id: 'menu_mcp_tokens',
+            to: '/mcp/tokens',
+            label: 'MCP → Токены',
+            labelKey: 'mcp:menu',
+            adminOnly: true,
+          },
           { model: 'report_template' },
         ],
       },
