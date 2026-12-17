@@ -17,7 +17,7 @@ import pytest
 
 docx = pytest.importorskip("docx")
 jinja2 = pytest.importorskip("jinja2")
-pytest.importorskip("docxtpl")
+pytest.importorskip("docform")
 
 from jinja2.exceptions import SecurityError  # noqa: E402
 
