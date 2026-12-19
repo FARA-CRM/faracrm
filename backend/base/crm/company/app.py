@@ -32,6 +32,12 @@ class CompanyApp(App):
         "company": ACL.FULL,
     }
 
+    @staticmethod
+    def mcp_tools():
+        from .mcp_tools import TOOLS
+
+        return TOOLS
+
     async def post_init(self, app: "FastAPI"):
         await super().post_init(app)
         env: "Environment" = app.state.env
