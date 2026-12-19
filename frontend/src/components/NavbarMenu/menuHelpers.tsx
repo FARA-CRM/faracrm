@@ -147,6 +147,13 @@ function extractVisibility(cfg: VisibilityProps): VisibilityProps {
   };
 }
 
+export function modelMenuLabel(modelName: string) {
+  return {
+    label: modelLabels[modelName] || formatModelName(modelName),
+    labelKey: `${modelNamespace(modelName)}:menu.${modelName}`,
+  };
+}
+
 function resolveModelMenuItem(
   modelName: string,
   vis: VisibilityProps,
