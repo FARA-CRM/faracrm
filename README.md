@@ -14,6 +14,10 @@
 
 ---
 
+## Releases and contributions
+
+See the [changelog](CHANGELOG.md), [release process](docs/releases.md), and [pull request requirements](CONTRIBUTING.md).
+
 ## Stack
 
 | Layer | Technologies |
