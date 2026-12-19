@@ -1,3 +1,4 @@
+import { ChatLeadsMenu } from './ChatLeadsMenu';
 import { ViewSettingsPopover } from './ViewSettingsPopover';
 import { CallButton } from './CallButton';
 import { useSelector } from 'react-redux';
@@ -214,6 +215,7 @@ export function ChatHeader({
             </Menu.Target>
             <Menu.Dropdown>
               {/* Мобильный: действия, которые на десктопе иконками в шапке */}
+              <ChatLeadsMenu key={chat.id} chat={chat} />
               <Box hiddenFrom="sm">
                 <Menu.Item
                   leftSection={<IconPinFilled size={16} />}

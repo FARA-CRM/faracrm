@@ -1,3 +1,4 @@
+import { useLocation } from 'react-router-dom';
 import { Form } from '@/components/Form/Form';
 import { Field } from '@/components/List/Field';
 import { ViewFormProps } from '@/route/type';
@@ -29,9 +30,13 @@ import { CreateSaleButton } from './CreateSaleButton';
  * остальное — во вкладках (FormTabs).
  */
 export function ViewFormLeads(props: ViewFormProps) {
+  const { state } = useLocation();
+  const partner = !props.modalClose ? state?.leadPartner : undefined;
+
   return (
     <Form<LeadRecord>
       model="leads"
+      createPrefill={partner?.id ? { partner_id: partner } : undefined}
       {...props}
       actions={
         <>
@@ -76,8 +81,7 @@ export function ViewFormLeads(props: ViewFormProps) {
             label="Стадия"
             filter={(values: Record<string, any>) => {
               const funnel = values.funnel_id;
-              const funnelId =
-                typeof funnel === 'object' ? funnel?.id : funnel;
+              const funnelId = typeof funnel === 'object' ? funnel?.id : funnel;
               return funnelId ? [['funnel_id', '=', funnelId]] : [];
             }}
           />
