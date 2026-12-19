@@ -118,7 +118,6 @@ import ruMarketing from './fara_marketing/locales/ru.json';
 import enContract from './fara_contract/locales/en.json';
 import ruContract from './fara_contract/locales/ru.json';
 
-
 // ============ Склейка переводов ============
 const resources = {
   en: {
@@ -189,6 +188,10 @@ i18n
   .use(initReactI18next)
   .init({
     resources,
+    // заставляет i18next отбрасывать региональную часть кода языка
+    // (например, превращает ru-RU или en-US в просто ru или en)
+    load: 'languageOnly',
+    initAsync: false,
     fallbackLng: 'ru',
     defaultNS: 'common',
     ns: [
@@ -242,6 +245,10 @@ const syncDayjsLocale = (lng: string) => {
   // i18next может отдать 'en-US', dayjs знает 'en' — берём первую часть
   const short = (lng || 'en').split('-')[0];
   dayjs.locale(short);
+  // браузер и скринридеры понимают, на каком языке сейчас страница.
+  // благодаря этому Chrome не будет предлагать перевести русский интерфейс на русский
+  // автозаполнение дат/форм работает корректно
+  document.documentElement.lang = short;
 };
 syncDayjsLocale(i18n.language);
 i18n.on('languageChanged', syncDayjsLocale);

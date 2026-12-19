@@ -28,10 +28,9 @@ import {
   IconSun,
 } from '@tabler/icons-react';
 import { useDispatch, useSelector } from 'react-redux';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useDisclosure, useMediaQuery } from '@mantine/hooks';
-import { useLocation } from 'react-router-dom';
 import { DocsDrawer } from '@/components/Docs/DocsDrawer';
 import { resolveDocKey } from '@/components/Docs/docsIndex';
 import { logOut, storeSession, selectCurrentSession } from '@/slices/authSlice';
@@ -48,15 +47,6 @@ import { usePushNotifications } from '@/hooks/usePushNotifications';
 import { useGetPublicConfigQuery } from '@/services/config/config';
 import classes from './UserMenu.module.css';
 
-const getFlag = (code: string): string => {
-  return flags[code.toLowerCase()] || flags['us'];
-};
-
-const FALLBACK_LANGUAGES = [
-  { code: 'en', name: 'English', flag: 'us', active: true },
-  { code: 'ru', name: 'Русский', flag: 'ru', active: true },
-];
-
 interface Language {
   id: number;
   code: string;
@@ -64,6 +54,15 @@ interface Language {
   flag: string;
   active: boolean;
 }
+
+const getFlag = (code: string): string => {
+  return flags[code.toLowerCase()] || flags['us'];
+};
+
+const FALLBACK_LANGUAGES: Language[] = [
+  { id: 1, code: 'en', name: 'English', flag: 'us', active: true },
+  { id: 2, code: 'ru', name: 'Русский', flag: 'ru', active: true },
+];
 
 function UserMenu() {
   const { i18n, t } = useTranslation();
@@ -98,7 +97,7 @@ function UserMenu() {
     { skip: !session?.user_id },
   );
 
-  const { data: languagesData, isError: languagesError } = useSearchQuery({
+  const { data: languagesData } = useSearchQuery({
     model: 'language',
     filter: [['active', '=', true]],
     fields: ['id', 'code', 'name', 'flag', 'active'],
@@ -115,25 +114,19 @@ function UserMenu() {
 
   const apiLanguages = (languagesData?.data as Language[]) || [];
   const languages = apiLanguages.length > 0 ? apiLanguages : FALLBACK_LANGUAGES;
+  const activeCode = i18n.resolvedLanguage || 'ru';
 
-  // Находим язык пользователя по id из БД
-  const userLang = (languages as Language[]).find(
-    lang => lang.id === userLangId,
-  );
-
+  const userLang = languages.find(lang => lang.id === userLangId);
   const currentLang =
     userLang ||
-    languages.find(lang => lang.code === i18n.language) ||
-    languages.find(lang => lang.code === i18n.language?.split('-')[0]) ||
+    languages.find(lang => lang.code === activeCode) ||
     languages[0];
 
-  // Синхронизируем i18n с языком пользователя из БД
   useEffect(() => {
-    if (currentLang?.code && currentLang.code !== i18n.language) {
-      i18n.changeLanguage(currentLang.code);
-      localStorage.setItem('i18nextLng', currentLang.code);
+    if (userLang && userLang.code !== activeCode) {
+      i18n.changeLanguage(userLang.code);
     }
-  }, [currentLang?.code]);
+  }, [userLang, activeCode, i18n]);
 
   useEffect(() => {
     setAvatarSrc(null);
@@ -150,10 +143,6 @@ function UserMenu() {
       dispatch(authApi.util.resetApiState());
       dispatch(logOut());
     }
-    // отменяем активные запросы
-    // dispatch(authApi.util.resetApiState());
-    // dispatch(logOut());
-    // dispatch(authApi.internalActions?.resetApiState());
   };
 
   const handleProfile = () => {
@@ -168,23 +157,18 @@ function UserMenu() {
     navigate(isStaff ? `/users/${session.user_id.id}` : '/profile');
   };
 
-  const handleLanguageChange = async (code: string) => {
-    await i18n.changeLanguage(code);
-    localStorage.setItem('i18nextLng', code);
+  const handleLanguageChange = async (lang: Language) => {
+    await i18n.changeLanguage(lang.code);
 
-    if (!languagesError && session?.user_id?.id) {
-      // Находим язык по коду чтобы получить его id
-      const selectedLang = languages.find(l => l.code === code);
-      if (selectedLang && 'id' in selectedLang) {
-        try {
-          await updateUser({
-            model: 'users',
-            id: session.user_id.id,
-            values: { lang_id: selectedLang.id },
-          });
-        } catch (e) {
-          // Ignore
-        }
+    if (session?.user_id?.id) {
+      try {
+        await updateUser({
+          model: 'users',
+          id: session.user_id.id,
+          values: { lang_id: lang.id },
+        });
+      } catch (e) {
+        // Ignore
       }
     }
   };
@@ -259,9 +243,7 @@ function UserMenu() {
   const [docsOpened, { open: openDocs, close: closeDocs }] =
     useDisclosure(false);
   const docsLocation = useLocation();
-  const { key: docKey, exact: docExact } = resolveDocKey(
-    docsLocation.pathname,
-  );
+  const { key: docKey, exact: docExact } = resolveDocKey(docsLocation.pathname);
 
   // На touch-устройствах hover на вложенных меню не работает — используем click
   const isTouchDevice = useMediaQuery('(hover: none)');
@@ -340,7 +322,7 @@ function UserMenu() {
                 leftSection={
                   <Image src={getFlag(lang.flag)} w={20} h={15} radius={2} />
                 }
-                onClick={() => handleLanguageChange(lang.code)}
+                onClick={() => handleLanguageChange(lang)}
                 className={
                   lang.code === currentLang?.code
                     ? classes.activeItem

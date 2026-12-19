@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import i18n from '@/i18n';
 import {
   Modal,
   Text,
@@ -332,13 +333,17 @@ const VALIDATION_MESSAGES: Record<string, Record<string, string>> = {
 
 const OK_BUTTON: Record<string, string> = { ru: 'OK', en: 'OK' };
 
+// function getLocale(): string {
+//   // Пробуем получить из localStorage, потом из браузера
+//   const stored =
+//     localStorage.getItem('i18nextLng') || localStorage.getItem('language');
+//   if (stored?.startsWith('ru')) return 'ru';
+//   if (navigator.language?.startsWith('ru')) return 'ru';
+//   return 'en';
+// }
 function getLocale(): string {
-  // Пробуем получить из localStorage, потом из браузера
-  const stored =
-    localStorage.getItem('i18nextLng') || localStorage.getItem('language');
-  if (stored?.startsWith('ru')) return 'ru';
-  if (navigator.language?.startsWith('ru')) return 'ru';
-  return 'en';
+  const current = i18n.resolvedLanguage || i18n.language;
+  return current?.startsWith('ru') ? 'ru' : 'en';
 }
 
 function getErrorIcon(content: string) {

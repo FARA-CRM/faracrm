@@ -57,8 +57,6 @@ export function LanguageSelector() {
   const handleLanguageChange = async (code: string) => {
     // Меняем язык в i18next
     await i18n.changeLanguage(code);
-    // Сохраняем в localStorage
-    localStorage.setItem('i18nextLng', code);
 
     // Обновляем язык пользователя через стандартный CRUD
     // lang_id это Many2one, отправляем id языка
