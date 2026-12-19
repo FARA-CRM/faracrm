@@ -37,7 +37,7 @@ export function HorizontalMenu({ activeGroup }: HorizontalMenuProps) {
   }
 
   return (
-    <Group gap="xs" className={classes.menuContainer}>
+    <Group gap="xs" wrap="nowrap" data-testid="section-menu-strip" className={classes.menuContainer}>
       {filteredSubmenus.map(item => {
         if (isMenuCategory(item)) {
           return (

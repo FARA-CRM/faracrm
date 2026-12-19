@@ -1,4 +1,4 @@
-import { lazy, Suspense, useDeferredValue } from 'react';
+import { type ReactNode, lazy, Suspense, useDeferredValue } from 'react';
 import { Model } from './RouteModel';
 import { Fara } from './Fara';
 import {
@@ -132,11 +132,11 @@ const HomeRedirect = () => {
   const homePage = session?.user_id?.home_page;
 
   // Валидация: должен быть относительный маршрут (начинается с /)
-  if (homePage && homePage.startsWith('/') && !homePage.includes('://')) {
+  if (homePage && homePage !== '/' && homePage.startsWith('/') && !homePage.includes('://')) {
     return <Navigate to={homePage} replace />;
   }
 
-  return null;
+  return <Navigate to="/dashboard" replace />;
 };
 
 // Главный роутер: отложенная локация + затемнение старого экрана на переходе.
@@ -153,7 +153,7 @@ const HomeRedirect = () => {
 // поймали бы suspend локально (показали бы свой спиннер) и удержания старого
 // экрана не случилось бы. Kanban/Gantt внутри ViewWrapper свой <Suspense>
 // сохраняют — это переключение ВИДА, а не навигация.
-const FaraRouters = () => {
+const FaraRouters = ({ dashboard }: { dashboard?: ReactNode }) => {
   const location = useLocation();
   const deferredLocation = useDeferredValue(location);
   const isStale = location !== deferredLocation;
@@ -178,6 +178,7 @@ const FaraRouters = () => {
           <Routes location={deferredLocation}>
             {/* Домашняя страница пользователя */}
             <Route path="/" element={<HomeRedirect />} />
+            <Route path="/dashboard" element={dashboard} />
 
             {/* Кастомные страницы */}
             <Route path="chat/*" element={<ChatPage />} />
