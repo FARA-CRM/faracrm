@@ -1,3 +1,5 @@
+import { useLocalStorage } from '@mantine/hooks';
+import { ChatChannelLabels } from './ChatChannelLabels';
 import { ViewSettingsPopover } from './ViewSettingsPopover';
 import { CallButton } from './CallButton';
 import { useSelector } from 'react-redux';
@@ -56,6 +58,10 @@ export function ChatHeader({
   const isAdmin = useSelector(
     (s: RootState) => !!s.auth.session?.user_id?.is_admin,
   );
+  const [showChannelLabels, setShowChannelLabels] = useLocalStorage({
+    key: `fara-chat-header-channel-labels:${currentUserId}`,
+    defaultValue: true,
+  });
   const otherUser =
     chat.chat_type === 'direct'
       ? members.find(
@@ -146,9 +152,12 @@ export function ChatHeader({
           </Box>
 
           <Box style={{ overflow: 'hidden' }}>
-            <Text fw={600} truncate>
-              {displayName}
-            </Text>
+            <Group gap={6} wrap="nowrap">
+              <Text fw={600} truncate>
+                {displayName}
+              </Text>
+              {showChannelLabels && <ChatChannelLabels connectors={chat.connectors} />}
+            </Group>
             <Text
               size="sm"
               c={typingUsers.length > 0 ? 'blue' : 'dimmed'}
@@ -192,6 +201,12 @@ export function ChatHeader({
               title={t('chatSettings')}
               options={[
                 {
+                  key: 'channelLabels',
+                  label: t('headerChannelLabels'),
+                  checked: showChannelLabels,
+                  onChange: setShowChannelLabels,
+                },
+                {
                   key: 'showDeletedMessages',
                   label: t(
                     'showDeletedMessages',
@@ -224,6 +239,12 @@ export function ChatHeader({
                   leftSection={<IconSearch size={16} />}
                   onClick={onSearch}>
                   {t('search')}
+                </Menu.Item>
+                <Menu.Item
+                  leftSection={<IconEye size={16} />}
+                  rightSection={showChannelLabels ? <IconCheck size={16} /> : undefined}
+                  onClick={() => setShowChannelLabels(value => !value)}>
+                  {t('headerChannelLabels')}
                 </Menu.Item>
                 {isAdmin && (
                   <Menu.Item

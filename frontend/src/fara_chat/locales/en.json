@@ -1,4 +1,6 @@
 {
+  "listChannelLabels": "Channel icons in the chat list",
+  "headerChannelLabels": "Channel icons in the chat header",
   "menu": {
     "chats": "Chats",
     "chat_connector": "Connectors",
