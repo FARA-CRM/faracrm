@@ -1,4 +1,22 @@
 {
+  "merge": {
+    "title": "Merge leads",
+    "primary": "Primary lead",
+    "archive": "Leads to archive: {{count}}",
+    "orders": "Orders to move: {{count}}",
+    "cancel": "Cancel",
+    "confirm": "Merge",
+    "preview": "Preview",
+    "failed": "Could not merge leads",
+    "errors": {
+      "INVALID_PRIMARY_LEAD": "Check the selected leads",
+      "DIFFERENT_CLIENTS": "Select leads for the same customer",
+      "DIFFERENT_COMPANIES": "Select leads for the same company",
+      "LEAD_UNAVAILABLE": "A lead is already archived or unavailable",
+      "PREVIEW_CHANGED": "The data changed. Run the preview again",
+      "MERGE_CONFLICT": "The records are busy. Run the preview again"
+    }
+  },
   "menu": {
     "title": "CRM",
     "lead": "Leads",
