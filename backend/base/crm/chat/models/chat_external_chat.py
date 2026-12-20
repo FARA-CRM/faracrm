@@ -87,6 +87,50 @@ class ChatExternalChat(DotModel):
         default=lambda: datetime.now(timezone.utc)
     )
 
+    @classmethod
+    async def get_existing_external_connectors(
+        cls, chat_ids: list[int]
+    ) -> dict[int, list[dict]]:
+        """
+        Получить список фактических внешних коннекторов для списка чатов.
+
+        Логика: выбираем активные внешние каналы (Telegram, MAX и др.), по которым
+        уже есть привязанные внешние чаты в `chat_external_chat` (то есть диалог
+        в этих каналах уже существовал, в отличие от `get_available_connectors`,
+        который подбирает потенциальные каналы по контактам собеседника).
+
+        Коннекторы уведомлений (category = notification) исключаются.
+        Проверка прав доступа к `chat_ids` должна быть выполнена до вызова.
+
+        Args:
+            chat_ids: Список ID чатов, для которых загружаются коннекторы.
+
+        Returns:
+            Словарь вида `{chat_id: [{"id": int, "type": str, "name": str}, ...]}`.
+            Для чатов без внешних привязок ключ в словаре отсутствует.
+        """
+        if not chat_ids:
+            return {}
+
+        rows = await cls._get_db_session().execute(
+            """
+            SELECT DISTINCT ec.chat_id, cc.id, cc.type, cc.name
+            FROM chat_external_chat ec
+            JOIN chat_connector cc ON cc.id = ec.connector_id
+            WHERE ec.chat_id = ANY(%s)
+                AND cc.active = true
+                AND cc.category IS DISTINCT FROM 'notification'
+            ORDER BY cc.name, cc.id
+            """,
+            (list(set(chat_ids)),),
+        )
+        connectors: dict[int, list[dict]] = {}
+        for row in rows:
+            connectors.setdefault(row["chat_id"], []).append(
+                {"id": row["id"], "type": row["type"], "name": row["name"]}
+            )
+        return connectors
+
     @hybridmethod
     async def find_by_external_id(self, external_id: str, connector_id: int):
         """
