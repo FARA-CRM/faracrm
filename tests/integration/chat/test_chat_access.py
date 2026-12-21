@@ -156,7 +156,16 @@ class TestSendFailed:
     ):
         """У коннектора нет адресата в этом чате: сообщение сохраняется в
         ленте, но помечается как не ушедшее во внешний канал."""
-        connector_id = await ChatConnector.create(ChatConnector(name="Сайт"))
+        ct_id = await ContactType.create(
+            ContactType(name="internal", label="internal")
+        )
+        connector_id = await ChatConnector.create(
+            ChatConnector(
+                name="Сайт",
+                type="internal",
+                contact_type_id=ContactType(id=ct_id),
+            )
+        )
         group = await create_group(client, staff.alice, staff.bob.id)
 
         external = await _post(
@@ -222,6 +231,17 @@ class TestChannels:
         assert channels == [None, messenger_id]
 
 
+async def _make_connector() -> int:
+    ct_id = await ContactType.create(ContactType(name="Сайт", label="Сайт"))
+    return await ChatConnector.create(
+        ChatConnector(
+            name="Сайт",
+            type="internal",
+            contact_type_id=ContactType(id=ct_id),
+        )
+    )
+
+
 class TestConnectorSettings:
     async def test_employee_reads_but_does_not_change_connector(
         self, user_factory
@@ -231,7 +251,8 @@ class TestConnectorSettings:
             login="dave",
             role_ids={"selected": [await _role_id("base_user")]},
         )
-        connector_id = await ChatConnector.create(ChatConnector(name="Сайт"))
+        connector_id = await _make_connector()
+        # connector_id = await ChatConnector.create(ChatConnector(name="Сайт"))
 
         async with as_user(employee):
             connector = await ChatConnector.search_one(
@@ -257,7 +278,8 @@ class TestConnectorSettings:
             },
         )
         admin_headers = await auth_headers(admin.id)
-        connector_id = await ChatConnector.create(ChatConnector(name="Сайт"))
+        connector_id = await _make_connector()
+        # connector_id = await ChatConnector.create(ChatConnector(name="Сайт"))
 
         for action in ("webhook/set", "webhook/unset", "test", "sync-numbers"):
             resp = await client.post(

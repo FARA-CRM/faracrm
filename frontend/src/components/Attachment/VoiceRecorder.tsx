@@ -1,247 +1,238 @@
-import { useState, useRef, useCallback, useEffect } from 'react';
-import { ActionIcon, Group, Text, Box, Tooltip } from '@mantine/core';
+import { useEffect, useRef, useState } from 'react';
+import { ActionIcon, Box, Group, Text, Tooltip } from '@mantine/core';
+import { notifications } from '@mantine/notifications';
 import {
   IconMicrophone,
   IconPlayerStop,
   IconTrash,
-  IconSend,
+  IconVideo,
 } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
 import classes from './VoiceRecorder.module.css';
 
-/** Готовая запись: файл в памяти браузера, на сервер — загрузкой частями. */
-export interface RecordedVoice {
+export interface ChatRecording {
   file: Blob;
   name: string;
   mimetype: string;
   size: number;
   is_voice: boolean;
+  is_video_note: boolean;
 }
 
 interface VoiceRecorderProps {
-  /** Вызывается когда запись отправлена (кнопка отправки внутри компонента) */
-  onRecorded: (voice: RecordedVoice) => void;
-  /** Вызывается когда запись готова но не отправлена (для внешней кнопки отправки) */
-  onRecordingReady?: (voice: RecordedVoice | null) => void;
-  onCancel?: () => void;
+  onRecordingReady: (recording: ChatRecording | null) => void;
   disabled?: boolean;
-  /** Показывать кнопку отправки внутри компонента (по умолчанию true) */
-  showSendButton?: boolean;
+  allowVideo?: boolean;
 }
 
-type RecordingState = 'idle' | 'recording' | 'recorded';
+const VIDEO_NOTE_LIMIT_MS = 60_000;
 
 function formatTime(seconds: number): string {
   const mins = Math.floor(seconds / 60);
-  const secs = Math.floor(seconds % 60);
-  return `${mins}:${secs.toString().padStart(2, '0')}`;
+  const secs = seconds % 60;
+  return `${mins}:${String(secs).padStart(2, '0')}`;
 }
 
 export function VoiceRecorder({
-  onRecorded,
   onRecordingReady,
-  onCancel,
   disabled,
-  showSendButton = true,
+  allowVideo,
 }: VoiceRecorderProps) {
   const { t } = useTranslation('chat');
-  const [state, setState] = useState<RecordingState>('idle');
+  const [mode, setMode] = useState<'audio' | 'video' | null>(null);
   const [duration, setDuration] = useState(0);
-  const [, setAudioBlob] = useState<Blob | null>(null);
-  const [audioUrl, setAudioUrl] = useState<string | null>(null);
-  const [pendingFile, setPendingFile] = useState<RecordedVoice | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string>();
+  const [starting, setStarting] = useState(false);
+  const [stopping, setStopping] = useState(false);
+  const media = useRef<MediaRecorder | null>(null);
+  const request = useRef(0);
 
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const chunksRef = useRef<Blob[]>([]);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-
-  // Cleanup
   useEffect(() => {
     return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
-      if (audioUrl) URL.revokeObjectURL(audioUrl);
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach(track => track.stop());
+      request.current++;
+      const recorder = media.current;
+      if (recorder) {
+        recorder.onstop = null;
+        if (recorder.state === 'recording') recorder.stop();
+        recorder.stream.getTracks().forEach(track => track.stop());
       }
     };
-  }, [audioUrl]);
-
-  const startRecording = useCallback(async () => {
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      streamRef.current = stream;
-
-      const mediaRecorder = new MediaRecorder(stream, {
-        mimeType: 'audio/webm;codecs=opus',
-      });
-      mediaRecorderRef.current = mediaRecorder;
-      chunksRef.current = [];
-
-      mediaRecorder.ondataavailable = e => {
-        if (e.data.size > 0) {
-          chunksRef.current.push(e.data);
-        }
-      };
-
-      mediaRecorder.onstop = () => {
-        const blob = new Blob(chunksRef.current, { type: 'audio/webm' });
-        setAudioBlob(blob);
-        const url = URL.createObjectURL(blob);
-        setAudioUrl(url);
-        setState('recorded');
-
-        // Stop all tracks
-        stream.getTracks().forEach(track => track.stop());
-
-        // Запись — родителю как есть: загрузит её при отправке
-        const voice: RecordedVoice = {
-          file: blob,
-          name: `voice_${new Date().toISOString().slice(0, 19).replace(/[:-]/g, '')}.webm`,
-          mimetype: 'audio/webm',
-          size: blob.size,
-          is_voice: true,
-        };
-        setPendingFile(voice);
-        onRecordingReady?.(voice);
-      };
-
-      mediaRecorder.start(100); // Collect data every 100ms
-      setState('recording');
-      setDuration(0);
-
-      // Start timer
-      timerRef.current = setInterval(() => {
-        setDuration(d => d + 1);
-      }, 1000);
-    } catch (error) {
-      console.error('Error starting recording:', error);
-      // Could show notification here
-    }
   }, []);
 
-  const stopRecording = useCallback(() => {
-    if (mediaRecorderRef.current && state === 'recording') {
-      mediaRecorderRef.current.stop();
-      if (timerRef.current) {
-        clearInterval(timerRef.current);
-        timerRef.current = null;
+  useEffect(() => {
+    if (previewUrl) return () => URL.revokeObjectURL(previewUrl);
+  }, [previewUrl]);
+
+  useEffect(() => {
+    if (!mode || previewUrl) return;
+    const started = Date.now();
+    const interval = window.setInterval(() => {
+      setDuration(Math.floor((Date.now() - started) / 1000));
+    }, 250);
+    const limit = mode === 'video' ? window.setTimeout(() => {
+      if (media.current?.state === 'recording') media.current.stop();
+    }, VIDEO_NOTE_LIMIT_MS) : undefined;
+    return () => {
+      window.clearInterval(interval);
+      window.clearTimeout(limit);
+    };
+  }, [mode, previewUrl]);
+
+  const reset = () => {
+    const recorder = media.current;
+    if (recorder) {
+      recorder.onstop = null;
+      if (recorder.state === 'recording') recorder.stop();
+      recorder.stream.getTracks().forEach(track => track.stop());
+      media.current = null;
+    }
+    setMode(null);
+    setPreviewUrl(undefined);
+    setStopping(false);
+    setDuration(0);
+    onRecordingReady(null);
+  };
+
+  const start = async (kind: 'audio' | 'video') => {
+    setStarting(true);
+    const id = ++request.current;
+    let stream: MediaStream | undefined;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: true,
+        video: kind === 'video' && {
+          width: { ideal: 640 },
+          height: { ideal: 480 },
+          facingMode: 'user',
+        },
+      });
+      if (id !== request.current) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
       }
+
+      const mimeType = [`${kind}/webm`, `${kind}/mp4`].find(type =>
+        MediaRecorder.isTypeSupported(type),
+      );
+      if (!mimeType) throw new Error('Unsupported recording format');
+
+      const recorder = new MediaRecorder(stream, { mimeType });
+      const chunks: Blob[] = [];
+      recorder.ondataavailable = event => {
+        if (event.data.size) chunks.push(event.data);
+      };
+      recorder.onstop = () => {
+        recorder.stream.getTracks().forEach(track => track.stop());
+        const file = new Blob(chunks, { type: mimeType });
+        setStopping(false);
+        if (!file.size) {
+          reset();
+          notifications.show({ message: t('recordingFailed'), color: 'red' });
+          return;
+        }
+        setPreviewUrl(URL.createObjectURL(file));
+        onRecordingReady({
+          file,
+          name: `${kind}-recording.${mimeType.split('/')[1]}`,
+          mimetype: mimeType,
+          size: file.size,
+          is_voice: kind === 'audio',
+          is_video_note: kind === 'video',
+        });
+      };
+      recorder.onerror = () => {
+        reset();
+        notifications.show({ message: t('recordingFailed'), color: 'red' });
+      };
+      recorder.start();
+      media.current = recorder;
+      setMode(kind);
+    } catch {
+      stream?.getTracks().forEach(track => track.stop());
+      if (id === request.current) {
+        notifications.show({ message: t('recordingFailed'), color: 'red' });
+      }
+    } finally {
+      if (id === request.current) setStarting(false);
     }
-  }, [state]);
+  };
 
-  const cancelRecording = useCallback(() => {
-    if (mediaRecorderRef.current && state === 'recording') {
-      mediaRecorderRef.current.stop();
-    }
-    if (timerRef.current) {
-      clearInterval(timerRef.current);
-      timerRef.current = null;
-    }
-    if (audioUrl) {
-      URL.revokeObjectURL(audioUrl);
-    }
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach(track => track.stop());
-    }
-
-    setAudioBlob(null);
-    setAudioUrl(null);
-    setDuration(0);
-    setState('idle');
-    setPendingFile(null);
-    onRecordingReady?.(null);
-    onCancel?.();
-  }, [state, audioUrl, onCancel, onRecordingReady]);
-
-  const sendRecording = useCallback(() => {
-    if (!pendingFile) return;
-
-    onRecorded(pendingFile);
-
-    // Reset state
-    if (audioUrl) URL.revokeObjectURL(audioUrl);
-    setAudioBlob(null);
-    setAudioUrl(null);
-    setDuration(0);
-    setState('idle');
-    setPendingFile(null);
-    onRecordingReady?.(null);
-  }, [pendingFile, audioUrl, onRecorded, onRecordingReady]);
-
-  // Idle state - show microphone button
-  if (state === 'idle') {
+  if (!mode) {
     return (
-      <Tooltip label={t('recordVoice')} position="top">
-        <ActionIcon
-          variant="subtle"
-          size="lg"
-          onClick={startRecording}
-          disabled={disabled}>
-          <IconMicrophone size={20} />
-        </ActionIcon>
-      </Tooltip>
+      <Group gap={0} wrap="nowrap">
+        <Tooltip label={t('recordVoice')}>
+          <ActionIcon
+            variant="subtle"
+            size="lg"
+            aria-label={t('recordVoice')}
+            disabled={disabled || starting}
+            onClick={() => void start('audio')}>
+            <IconMicrophone size={20} />
+          </ActionIcon>
+        </Tooltip>
+        {allowVideo && (
+          <Tooltip label={t('recordVideoNote')}>
+            <ActionIcon
+              variant="subtle"
+              size="lg"
+              aria-label={t('recordVideoNote')}
+              disabled={disabled || starting}
+              onClick={() => void start('video')}>
+              <IconVideo size={20} />
+            </ActionIcon>
+          </Tooltip>
+        )}
+      </Group>
     );
   }
 
-  // Recording or recorded state
   return (
-    <Box
-      className={classes.container}
-      data-recorded={state === 'recorded' || undefined}>
+    <Box className={classes.container} data-recorded={Boolean(previewUrl) || undefined}>
       <Group gap="xs" wrap="nowrap" miw={0} className={classes.row}>
-        {state === 'recording' && (
+        {previewUrl ? (
+          mode === 'video' ? (
+            <video
+              src={previewUrl}
+              controls
+              playsInline
+              className={classes.videoPreview}
+            />
+          ) : (
+            <audio src={previewUrl} controls className={classes.audioPreview} />
+          )
+        ) : (
           <>
             <Box className={classes.recordingIndicator} />
             <Text size="sm" fw={500} c="red">
               {formatTime(duration)}
             </Text>
-            <Tooltip label={t('stopRecording')} position="top">
+            <Tooltip label={t('stopRecording')}>
               <ActionIcon
                 variant="filled"
                 color="red"
-                size="md"
-                onClick={stopRecording}>
+                aria-label={t('stopRecording')}
+                disabled={stopping}
+                onClick={() => {
+                  if (media.current?.state === 'recording') {
+                    setStopping(true);
+                    media.current.stop();
+                  }
+                }}>
                 <IconPlayerStop size={16} />
               </ActionIcon>
             </Tooltip>
           </>
         )}
-
-        {state === 'recorded' && (
-          <>
-            <audio
-              src={audioUrl || undefined}
-              controls
-              className={classes.audioPreview}
-            />
-            <Text size="xs" c="dimmed">
-              {formatTime(duration)}
-            </Text>
-          </>
-        )}
-
-        <Tooltip label={t('cancel')} position="top">
+        <Tooltip label={t('cancel')}>
           <ActionIcon
             variant="subtle"
             color="gray"
-            size="md"
-            onClick={cancelRecording}>
+            aria-label={t('cancel')}
+            disabled={disabled}
+            onClick={reset}>
             <IconTrash size={16} />
           </ActionIcon>
         </Tooltip>
-
-        {state === 'recorded' && showSendButton && (
-          <Tooltip label={t('send')} position="top">
-            <ActionIcon
-              variant="filled"
-              color="blue"
-              size="md"
-              onClick={sendRecording}>
-              <IconSend size={16} />
-            </ActionIcon>
-          </Tooltip>
-        )}
       </Group>
     </Box>
   );

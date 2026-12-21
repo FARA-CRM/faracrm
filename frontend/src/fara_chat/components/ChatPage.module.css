@@ -105,3 +105,41 @@
     display: none;
   }
 }
+
+.sourceTabsList {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+
+.sourceTab {
+  flex-shrink: 0;
+  height: 28px;
+  padding: 0 12px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  background-color: var(--mantine-color-gray-1);
+  color: var(--mantine-color-gray-7);
+  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.sourceTab:hover {
+  background-color: var(--mantine-color-gray-2);
+}
+
+.sourceTab[data-active] {
+  background-color: var(--mantine-color-blue-light);
+  color: var(--mantine-color-blue-filled);
+  font-weight: 600;
+}
+
+/* Поддержка тёмной темы Mantine */
+:global([data-mantine-color-scheme='dark']) .sourceTab {
+  background-color: var(--mantine-color-dark-6);
+  color: var(--mantine-color-gray-3);
+}
+
+:global([data-mantine-color-scheme='dark']) .sourceTab:hover {
+  background-color: var(--mantine-color-dark-5);
+}

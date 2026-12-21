@@ -320,6 +320,10 @@ class Attachment(AuditMixin, DotModel):
         help="Computed field, not stored in DB. Used for upload/download.",
     )
 
+    is_video_note: bool = Boolean(
+        string="Square video recording", default=False
+    )
+
     # Вместо content — готовая загрузка частями (AttachmentUpload.fill)
     upload_id: int | None = Integer(
         string="Upload ID",

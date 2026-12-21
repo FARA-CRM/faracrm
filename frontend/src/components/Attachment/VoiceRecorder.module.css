@@ -56,3 +56,11 @@
 .audioPreview::-webkit-media-controls-panel {
   background-color: transparent;
 }
+
+.videoPreview {
+  width: 120px;
+  max-width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: var(--mantine-radius-md);
+}

@@ -20,6 +20,7 @@ import pytest_asyncio
 
 pytestmark = pytest.mark.integration
 
+from backend.base.crm.partners.models.contact_type import ContactType
 from backend.base.crm.chat.models.chat_connector import ChatConnector
 from backend.base.crm.chat.models.chat_external_account import (
     ChatExternalAccount,
@@ -42,10 +43,12 @@ async def wired_env(app, db_pool):
 async def _make_vk_connector(**overrides) -> int:
     """Create a VK connector via the CLASS-level create() — exactly the path the
     CRUD router uses (Model.create(payload)); returns the new connector id."""
+    ct_id = await ContactType.create(ContactType(name="vk", label="vk"))
     payload = ChatConnector(
         name="VK-test",
         type="vk",
         lead_distribution=False,
+        contact_type_id=ContactType(id=ct_id),
         **overrides,
     )
     return await ChatConnector.create(payload)

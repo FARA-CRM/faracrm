@@ -43,6 +43,7 @@ from backend.base.crm.leads.models.leads import Lead
 from backend.base.crm.leads.models.team_crm import TeamCrm
 from backend.base.crm.users.models.users import User
 from backend.base.system.dotorm.dotorm.access import AccessDenied
+from backend.base.crm.partners.models.contact_type import ContactType
 from tests.integration.chat.conftest import auth_headers, create_group
 from tests.integration.security.test_field_access import _role_id, as_user
 
@@ -141,9 +142,15 @@ class TestWhoIsAdmin:
         добавленный руководитель коннектора, второй — обычный участник."""
         partner = await partner_factory(name="Клиент")
         managers = {staff.alice.id, staff.bob.id}
+        ct_id = await ContactType.create(
+            ContactType(name="avito", label="avito")
+        )
         connector_id = await ChatConnector.create(
             ChatConnector(
-                name="Авито", manager_ids={"selected": list(managers)}
+                name="Авито",
+                type="avito",
+                manager_ids={"selected": list(managers)},
+                contact_type_id=ContactType(id=ct_id),
             )
         )
 
@@ -195,7 +202,15 @@ class TestWhoIsAdmin:
             },
         )
         partner = await partner_factory(name="Клиент")
-        connector_id = await ChatConnector.create(ChatConnector(name="Сайт"))
+        ct_id = await ContactType.create(
+            ContactType(name="website", label="website")
+        )
+        connector_id = await ChatConnector.create(
+            ChatConnector(
+                name="Сайт",
+                contact_type_id=ContactType(id=ct_id),
+            )
+        )
         chat = await Chat.get_or_create_partner_chat(
             partner.id, connector=ChatConnector(id=connector_id)
         )

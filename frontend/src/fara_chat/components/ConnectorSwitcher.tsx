@@ -61,10 +61,11 @@ export function ConnectorSwitcher({
   return (
     <Menu position="top-start" withArrow disabled={disabled}>
       <Menu.Target>
-        <Tooltip label={t('selectConnector')}>
+        <Tooltip label={`${t('sendVia')}: ${selectedConnector.connector_name}`}>
           <ActionIcon
             variant="subtle"
             size="lg"
+            aria-label={`${t('sendVia')}: ${selectedConnector.connector_name}`}
             color={connectorColors[type] || 'gray'}>
             {connectorIcon(type, 16)}
           </ActionIcon>

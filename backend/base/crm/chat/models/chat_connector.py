@@ -100,6 +100,7 @@ class ChatConnector(AuditMixin, DotModel):
         ondelete="set null",
         description="Тип контакта, с которым работает коннектор",
         index=True,
+        required=True,
     )
 
     # URL для API коннектора

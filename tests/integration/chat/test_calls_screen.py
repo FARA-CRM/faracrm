@@ -21,6 +21,7 @@ import pytest_asyncio
 
 pytestmark = pytest.mark.integration
 
+from backend.base.crm.partners.models.contact_type import ContactType
 from backend.base.crm.attachments.models.attachments import Attachment
 from backend.base.crm.chat.models.chat_connector import ChatConnector
 from backend.base.crm.chat_phone.models.call import Call
@@ -39,8 +40,13 @@ async def wired_env(app, db_pool):
 
 
 async def _make_connector() -> int:
+    ct_id = await ContactType.create(ContactType(name="Phone", label="Phone"))
     return await ChatConnector.create(
-        ChatConnector(name="Asterisk-test", type="phone_asterisk")
+        ChatConnector(
+            name="Asterisk-test",
+            type="phone_asterisk",
+            contact_type_id=ContactType(id=ct_id),
+        )
     )
 
 
