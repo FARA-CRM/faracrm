@@ -1,63 +1,89 @@
-import { useSyncExternalStore } from 'react';
-import { useSelector } from 'react-redux';
-import { selectCurrentSession } from '@/slices/authSlice';
+import { useMemo } from 'react';
+import { useDispatch, useSelector } from 'react-redux';
+import { selectCurrentSession, storeSession } from '@/slices/authSlice';
+import { useReadQuery, useUpdateMutation } from '@/services/api/crudApi';
 
-// просто визуально редактирование как будто для всех разделов
-// а по факту для системных, как сделать так чтобы было сразу понятно что это настройки системных
-const PREFERENCES_CHANGED = 'fara-navigation-preferences-changed';
-
-function subscribe(listener: () => void) {
-  window.addEventListener(PREFERENCES_CHANGED, listener);
-  window.addEventListener('storage', listener);
-  return () => {
-    window.removeEventListener(PREFERENCES_CHANGED, listener);
-    window.removeEventListener('storage', listener);
-  };
+interface NavPrefs<T extends string> {
+  order: T[];
+  hidden: T[];
 }
 
-function readPreferences<Id extends string>(
-  value: string | null,
-  defaults: Id[],
-) {
-  const validIds = (ids: unknown) =>
-    Array.isArray(ids) ? defaults.filter(id => ids.includes(id)) : [];
-  try {
-    const saved = value ? JSON.parse(value) : null;
-    // The first chat editor stored just the order, as an array.
-    const order = Array.isArray(saved) ? saved : saved?.order;
-    const known = new Set(defaults);
-    const orderedIds = Array.isArray(order)
-      ? order.filter((id): id is Id => known.has(id))
-      : [];
-    const hidden = validIds(saved?.hidden);
-    return {
-      order: [...new Set([...orderedIds, ...defaults])],
-      hidden: hidden.length === defaults.length ? [] : hidden,
-    };
-  } catch {
-    return { order: defaults, hidden: [] as Id[] };
+function parsePrefs<T extends string>(
+  raw: unknown,
+  fallback: T[],
+): NavPrefs<T> {
+  if (!raw || typeof raw !== 'object') {
+    return { order: fallback, hidden: [] };
   }
+  const obj = raw as Record<string, unknown>;
+  const known = new Set(fallback);
+  const rawOrder = Array.isArray(raw) ? raw : obj.order;
+  const cleanOrder = Array.isArray(rawOrder)
+    ? rawOrder.filter((x): x is T => known.has(x))
+    : [];
+  const cleanHidden = Array.isArray(obj.hidden)
+    ? fallback.filter(x => (obj.hidden as unknown[]).includes(x))
+    : [];
+
+  return {
+    order: [...new Set([...cleanOrder, ...fallback])],
+    hidden: cleanHidden.length === fallback.length ? [] : cleanHidden,
+  };
 }
 
-export function useNavigationPreferences<Id extends string>(
-  namespace: string,
-  defaults: Id[],
+export function useNavigationPreferences<T extends string>(
+  sectionKey: string,
+  fallback: T[],
 ) {
-  const userId = useSelector(selectCurrentSession)?.user_id?.id;
-  const key = `${namespace}:${userId ?? 'anonymous'}`;
-  const value = useSyncExternalStore(subscribe, () =>
-    window.localStorage.getItem(key),
+  const dispatch = useDispatch();
+  const session = useSelector(selectCurrentSession);
+  const uid = session?.user_id?.id;
+
+  const { data: res } = useReadQuery(
+    { model: 'users', id: uid ?? 0, fields: ['id', 'ui_preferences'] },
+    { skip: !uid },
   );
-  const { order, hidden } = readPreferences(value, defaults);
-  return {
-    order,
-    hidden,
-    savePreferences: (nextOrder: Id[], nextHidden: Id[]) => {
-      window.localStorage.setItem(
-        key,
-        JSON.stringify({ order: nextOrder, hidden: nextHidden }),
-      );
-      window.dispatchEvent(new Event(PREFERENCES_CHANGED));
-    },
+  const [patchUser] = useUpdateMutation();
+
+  const allPrefs = useMemo(() => {
+    const src = res?.data?.ui_preferences ?? session?.user_id?.ui_preferences;
+    return src && typeof src === 'object' && !Array.isArray(src)
+      ? (src as Record<string, unknown>)
+      : {};
+  }, [res?.data?.ui_preferences, session?.user_id?.ui_preferences]);
+
+  const { order, hidden } = useMemo(
+    () => parsePrefs(allPrefs[sectionKey], fallback),
+    [allPrefs, sectionKey, fallback],
+  );
+
+  const savePreferences = async (nextOrder: T[], nextHidden: T[]) => {
+    if (!uid || !session) return;
+
+    const updatedPrefs = {
+      ...allPrefs,
+      [sectionKey]: { order: nextOrder, hidden: nextHidden },
+    };
+
+    dispatch(
+      storeSession({
+        session: {
+          ...session,
+          user_id: { ...session.user_id, ui_preferences: updatedPrefs },
+        },
+      }),
+    );
+
+    try {
+      await patchUser({
+        model: 'users',
+        id: uid,
+        values: { ui_preferences: updatedPrefs },
+      }).unwrap();
+    } catch {
+      dispatch(storeSession({ session }));
+    }
   };
+
+  return { order, hidden, savePreferences };
 }

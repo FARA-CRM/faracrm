@@ -19,6 +19,8 @@
     "contact_ids": "Контакты",
     "home_page": "Домашняя страница",
     "layout_theme": "Тема интерфейса",
+    "chat_folder_ids": "Папки чата",
+    "ui_preferences": "Настройки интерфеса",
     "signature": "Подпись в письмах",
     "payout_account": "Счёт для выплат",
     "verified": "Подтверждённый продавец"

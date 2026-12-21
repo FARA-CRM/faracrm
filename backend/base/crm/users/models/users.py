@@ -19,6 +19,7 @@ from backend.base.system.dotorm.dotorm.decorators import (
 from backend.base.system.dotorm.dotorm.fields import (
     Boolean,
     Char,
+    JSONField,
     PolymorphicMany2one,
     Integer,
     Many2many,
@@ -246,13 +247,23 @@ class User(PolymorphicParentMixin):
         default=True,
         description="Воспроизводить звук уведомлений",
     )
-
     # Персональная подпись к письмам (HTML из того же редактора, что у
     # письма в чате). Необязательна: вставляется вручную кнопкой в
     # редакторе письма. Пользователь задаёт её сам в своей карточке.
     signature: str | None = Text(
         required=False, description="Подпись в письмах"
     )
+
+    ui_preferences: dict | list | None = JSONField(
+        string="UI preferences", default=None
+    )
+
+    # chat_folder_ids: list["ChatFolder"] = One2many(
+    #     store=False,
+    #     relation_table=lambda: env.models.chat_folder,
+    #     relation_table_field="user_id",
+    #     description="Папки чата",
+    # )
 
     # @hybridmethod
     # async def create(self, payload: Self) -> int:

@@ -19,6 +19,8 @@
     "contact_ids": "Contacts",
     "home_page": "Home Page",
     "layout_theme": "Layout Theme",
+    "chat_folder_ids": "Chat folders",
+    "ui_preferences": "UI preferences",
     "signature": "Email signature",
     "payout_account": "Payout account",
     "verified": "Verified vendor"

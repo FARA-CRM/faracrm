@@ -205,6 +205,10 @@ export default function ViewFormUsers(props: ViewFormProps) {
                 name="layout_theme"
                 label={t('fields.layout_theme', 'Тема интерфейса')}
               />
+              <Field
+                name="ui_preferences"
+                label={t('fields.ui_preferences', 'Настройки интерфейса')}
+              />
             </FormRow>
             {/* «Рабочее место» — какие приложения видит пользователь в
                 лаунчере (Many2one → workspace). Админу не назначается. */}
