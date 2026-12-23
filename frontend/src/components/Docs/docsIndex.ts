@@ -47,6 +47,7 @@ export type DocGroupKey =
   | 'communication'
   | 'crm'
   | 'sales'
+  | 'payments'
   | 'marketing'
   | 'stock'
   | 'projects'
@@ -75,6 +76,7 @@ export const DOC_GROUP_ORDER: DocGroupKey[] = [
   'communication',
   'crm',
   'sales',
+  'payments',
   'marketing',
   'stock',
   'projects',
@@ -88,6 +90,7 @@ export const DOC_GROUP_LABEL_KEY: Record<DocGroupKey, string> = {
   communication: 'docs:groups.communication',
   crm: 'docs:groups.crm',
   sales: 'docs:groups.sales',
+  payments: 'docs:groups.payments',
   marketing: 'docs:groups.marketing',
   stock: 'docs:groups.stock',
   projects: 'docs:groups.projects',
@@ -181,6 +184,12 @@ export const META: Record<string, DocMeta> = {
     title: 'Продажи и заказы',
     group: 'sales',
     summary: 'Заказы, строки и налоги, стадии, договоры и документы.',
+    videos: [soon('Оформление заказа', '5:30')],
+  },
+  order_payments: {
+    title: 'Платежи',
+    group: 'payments',
+    summary: 'Платежи',
     videos: [soon('Оформление заказа', '5:30')],
   },
   report_template: {
