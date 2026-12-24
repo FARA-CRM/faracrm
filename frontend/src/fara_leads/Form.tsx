@@ -104,7 +104,10 @@ export function ViewFormLeads(props: ViewFormProps) {
               <Field name="company_id" label="Компания" />
               <Field name="website" label="Вебсайт" widget="charUrl" />
             </FormRow>
-            <Field name="active" label="Активен" />
+            <FormRow cols={2}>
+              <Field name="merged_into_id" label="В какой лид влит" />
+              <Field name="active" label="Активен" />
+            </FormRow>
           </FormSection>
         </FormTab>
 

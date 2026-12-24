@@ -14,10 +14,11 @@
 
 from typing import TYPE_CHECKING, Literal
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Request
+from fastapi import APIRouter, Body, Depends, Request
 from pydantic import AwareDatetime
 
 from backend.base.crm.auth_token.app import AuthTokenApp
+from backend.base.system.core.exceptions.environment import FaraException
 
 if TYPE_CHECKING:
     from backend.base.system.core.enviroment import Environment
@@ -197,7 +198,9 @@ async def fetch_connector_history(
         },
     )
     if not connector:
-        raise HTTPException(status_code=404, detail="CONNECTOR_NOT_FOUND")
+        raise FaraException(
+            {"detail": "CONNECTOR_NOT_FOUND", "status_code": 404}
+        )
 
     result = await connector.strategy.import_history(
         connector, start, end, env, mode=mode

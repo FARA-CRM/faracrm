@@ -6,7 +6,6 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
 from urllib.parse import quote
-from starlette.exceptions import HTTPException
 from fastapi.responses import Response
 
 from backend.project_info import VERSION
@@ -14,6 +13,7 @@ from backend.base.system.core.enviroment import env
 from backend.base.crm.attachments.routers.attachments import preview_type
 from backend.base.crm.auth_token.app import AuthTokenApp
 from backend.base.crm.company.models.company import DEFAULT_MANIFEST
+from backend.base.system.core.exceptions.environment import FaraException
 from ..app import AdministrationApp
 
 router_public = APIRouter(
@@ -375,7 +375,7 @@ async def branding_file(
 
     company = await _get_first_company()
     if company is None or not getattr(company, field, None):
-        raise HTTPException(status_code=404)
+        raise FaraException({"content": "NOT FOUND", "status_code": 404})
 
     attachment_ref = getattr(company, field)
     attachment_id = attachment_ref.id
@@ -396,7 +396,7 @@ async def branding_file(
         },
     )
     if not attach:
-        raise HTTPException(status_code=404)
+        raise FaraException({"content": "NOT FOUND", "status_code": 404})
 
     # SVG-логотип по прямой ссылке — скачать, как в превью вложений;
     # <img>, иконка вкладки и манифест покажут его и так

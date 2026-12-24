@@ -50,6 +50,8 @@ import { useInstalledApps } from '@/hooks/useInstalledApps';
 import { ExportModal, ImportModal } from '@/fara_excel';
 import listClasses from './List.module.css';
 
+import type { ExtraSelectionAction } from './Actions';
+
 const PAGE_SIZES = [10, 20, 40, 500, 1000, 2000];
 
 /** UI-состояние списка, восстанавливаемое при возврате из формы. */
@@ -67,6 +69,7 @@ interface ListProps<RecordType extends FaraRecord>
   sort?: keyof RecordType & string;
   /** Дополнительные кнопки для тулбара */
   toolbarActions?: React.ReactNode;
+  extraSelectionActions?: ExtraSelectionAction<RecordType>[];
   /** Функция для определения класса строки */
   rowClassName?: (record: RecordType) => string;
   /** Callback для получения refetch функции */
@@ -78,6 +81,7 @@ interface ListProps<RecordType extends FaraRecord>
 export const List = <RecordType extends FaraRecord>({
   children,
   toolbarActions,
+  extraSelectionActions,
   rowClassName,
   onRefetch,
   massActions = true,
@@ -499,6 +503,9 @@ export const List = <RecordType extends FaraRecord>({
         model={props.model}
         fields={data.fields}
         massActions={massActions}
+        // расширяем выпадаюзий список
+        extraSelectionActions={extraSelectionActions}
+        // расширяем всегда видные кнопки в тулбаре
         extraActions={toolbarActions}
         onClearSelection={() => setSelectedRecords([])}
         onExportSelected={

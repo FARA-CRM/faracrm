@@ -7,7 +7,7 @@ import logging
 from typing import TYPE_CHECKING
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Query
+from fastapi import APIRouter, Depends, Request, Query
 from fastapi.responses import Response, JSONResponse
 from starlette.status import (
     HTTP_400_BAD_REQUEST,
@@ -18,6 +18,7 @@ from starlette.status import (
 from backend.base.crm.auth_token.app import AuthTokenApp
 from backend.base.system.schemas.base_schema import Id
 from backend.base.system.dotorm.dotorm.exceptions import RecordNotFound
+from backend.base.system.core.exceptions.environment import FaraException
 from ..utils.engine import DocxReportEngine
 
 if TYPE_CHECKING:
@@ -44,7 +45,9 @@ def require_template_admin(req: Request) -> None:
     Конструктор рендерит присланный DOCX и отдаёт каталог полей — только
     тем, кто и так правит шаблоны."""
     if not is_template_admin(req.state.session.user_id):
-        raise HTTPException(HTTP_403_FORBIDDEN, "ADMIN_REQUIRED")
+        raise FaraException(
+            {"detail": "ADMIN_REQUIRED", "status_code": HTTP_403_FORBIDDEN}
+        )
 
 
 def file_response(report) -> Response:

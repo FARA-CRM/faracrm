@@ -30,6 +30,7 @@ from backend.base.crm.security.polymorphic_parent import (
 )
 from backend.base.crm.sales.models.funnel_mixin import FunnelMixin
 from backend.base.crm.sales.models.stage_progress import StageProgressMixin
+from ..lead_merge import confirm_lead_merge
 
 logger = logging.getLogger(__name__)
 
@@ -59,6 +60,16 @@ class Lead(
     id: Id = Integer(primary_key=True)
     name: str = Char(string="Lead Name")
     active: bool = Boolean(default=True)
+    merged_into_id: "Lead | None" = Many2one(
+        lambda: env.models.lead,
+        string="Primary lead",
+        index=True,
+        ondelete="restrict",
+        copy=False,
+        # private=True,
+        role_create="system_admin",
+        role_update="system_admin",
+    )
     # Воронка — свой набор стадий и свой канбан. Держится в согласии со
     # стадией через FunnelMixin, но и у самого лида хранится: по ней
     # фильтруются канбан/список и отчёты.
@@ -204,6 +215,18 @@ class Lead(
             )
         return result
 
+    async def merge_duplicates(
+        self,
+        duplicate_ids: list[int],
+        actor: int,
+        *,
+        db=None,
+    ) -> dict[str, int]:
+        """Merge duplicate leads into this lead, optionally in a caller's transaction."""
+        return await confirm_lead_merge(
+            env.apps.db, self.id, duplicate_ids, actor, db=db
+        )
+
     async def create_sale(self, funnel_id: int | None = None) -> int:
         """Создать продажу из лида: копия базовых полей + ссылка lead_id.
 
@@ -221,6 +244,9 @@ class Lead(
         user_id = ответственный лида, чтобы правило «свои заказы» показало
         продажу ему.
         """
+        if self.merged_into_id:
+            primary = await env.models.lead.get(self.merged_into_id.id)
+            return await primary.create_sale(funnel_id=funnel_id)
         values = {
             "partner_id": self.partner_id,
             "user_id": self.user_id,
@@ -261,15 +287,24 @@ class Lead(
         звонка — куда вести оператора по ссылке. Правило «свежий лид клиента по
         каналу» должно быть в одном месте.
         """
-        return await env.models.lead.search_one(
+        lead = await env.models.lead.search_one(
             filter=[
                 ("partner_id", "=", partner_id),
                 ("connector_id", "=", connector_id),
             ],
-            fields=["id", "website", "name"],
+            fields=["id", "website", "name", "merged_into_id"],
             sort="id",
             order="DESC",
         )
+        if lead and lead.merged_into_id:
+            return await env.models.lead.search_one(
+                filter=[
+                    ("id", "=", lead.merged_into_id.id),
+                    ("partner_id", "=", partner_id),
+                ],
+                fields=["id", "website", "name"],
+            )
+        return lead
 
     @hybridmethod
     async def create_or_get_for_chat(

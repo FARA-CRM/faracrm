@@ -1,3 +1,4 @@
+import { IconGitMerge } from '@tabler/icons-react';
 import { Field } from '@/components/List/Field';
 import { List } from '@/components/List/List';
 import ColorCell from '@/components/ListCells/ColorCell';
@@ -9,41 +10,66 @@ import type {
   TeamCrmRecord,
 } from '@/types/records';
 import { useTranslation } from 'react-i18next';
+import { useState } from 'react';
+import { useIsSystemAdmin } from '@/hooks/useIsSystemAdmin';
+import { LeadMerge } from './LeadMerge';
 
 export function ViewListLeads() {
   const { t } = useTranslation('leads');
+  const isAdmin = useIsSystemAdmin();
+  const [mergeRecords, setMergeRecords] = useState<LeadRecord[] | null>(null);
   return (
-    <List<LeadRecord> model="leads" order="desc" sort="id">
-      <Field name="id" label={t('leads.id')} />
-      <Field name="name" label={t('leads.name')} />
-      <Field name="type" label={t('leads.type')} />
-      <Field
-        name="funnel_id"
-        label={t('leads.funnel_id')}
-        render={value => <RelationCell value={value} model="lead_funnel" />}
-      />
-      <Field
-        name="user_id"
-        label={t('leads.user_id')}
-        render={value => <RelationCell value={value} model="users" />}
-      />
-      <Field
-        name="partner_id"
-        label={t('leads.partner_id')}
-        render={value => <RelationCell value={value} model="partners" />}
-      />
-      <Field
-        name="company_id"
-        label={t('leads.company_id')}
-        render={value => <RelationCell value={value} model="company" />}
-      />
-      <Field
-        name="stage_id"
-        label={t('leads.stage_id')}
-        render={value => <RelationCell value={value} model="lead_stage" />}
-      />
-      <Field name="active" label={t('leads.active')} />
-    </List>
+    <>
+      <List<LeadRecord>
+        model="leads"
+        order="desc"
+        sort="id"
+        extraSelectionActions={
+          isAdmin
+            ? [
+                {
+                  label: t('merge.title'),
+                  minSelection: 2,
+                  icon: <IconGitMerge size={16} aria-hidden />,
+                  run: setMergeRecords,
+                },
+              ]
+            : undefined
+        }>
+        <Field name="id" label={t('leads.id')} />
+        <Field name="name" label={t('leads.name')} />
+        <Field name="type" label={t('leads.type')} />
+        <Field
+          name="funnel_id"
+          label={t('leads.funnel_id')}
+          render={value => <RelationCell value={value} model="lead_funnel" />}
+        />
+        <Field
+          name="user_id"
+          label={t('leads.user_id')}
+          render={value => <RelationCell value={value} model="users" />}
+        />
+        <Field
+          name="partner_id"
+          label={t('leads.partner_id')}
+          render={value => <RelationCell value={value} model="partners" />}
+        />
+        <Field
+          name="company_id"
+          label={t('leads.company_id')}
+          render={value => <RelationCell value={value} model="company" />}
+        />
+        <Field
+          name="stage_id"
+          label={t('leads.stage_id')}
+          render={value => <RelationCell value={value} model="lead_stage" />}
+        />
+        <Field name="active" label={t('leads.active')} />
+      </List>
+      {mergeRecords && (
+        <LeadMerge records={mergeRecords} close={() => setMergeRecords(null)} />
+      )}
+    </>
   );
 }
 

@@ -11,8 +11,10 @@
 import os
 from backend.base.crm.auth_token.app import AuthTokenApp
 
-from fastapi import Depends, APIRouter, HTTPException
+from fastapi import Depends, APIRouter
 from fastapi.responses import FileResponse, Response
+
+from backend.base.system.core.exceptions.environment import FaraException
 
 router_public = APIRouter(
     prefix="/static/app-icons",
@@ -52,7 +54,7 @@ async def get_app_icon(app_code: str) -> Response:
             headers={"Cache-Control": "public, max-age=86400"},
         )
 
-    raise HTTPException(status_code=404, detail="Icon not found")
+    raise FaraException({"detail": "Icon not found", "status_code": 404})
 
 
 @router_public.get("/")

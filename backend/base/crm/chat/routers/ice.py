@@ -18,7 +18,7 @@ from urllib.parse import urlsplit
 import time
 from typing import TYPE_CHECKING
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Request
 from starlette.status import HTTP_403_FORBIDDEN, HTTP_429_TOO_MANY_REQUESTS
 
 from backend.base.crm.auth_token.app import AuthTokenApp
@@ -28,6 +28,7 @@ from backend.base.crm.chat.turn import (
     probe,
     resolve_settings,
 )
+from backend.base.system.core.exceptions.environment import FaraException
 
 logger = logging.getLogger(__name__)
 
@@ -77,11 +78,18 @@ async def test_ice(req: Request):
 
     env: "Environment" = req.app.state.env
     if not req.state.session.user_id.is_admin:
-        raise HTTPException(HTTP_403_FORBIDDEN, "ADMIN_REQUIRED")
+        raise FaraException(
+            {"detail": "ADMIN_REQUIRED", "status_code": HTTP_403_FORBIDDEN}
+        )
 
     now = time.monotonic()
     if now - _last_test_at < _TEST_MIN_INTERVAL:
-        raise HTTPException(HTTP_429_TOO_MANY_REQUESTS, "TOO_FREQUENT")
+        raise FaraException(
+            {
+                "detail": "TOO_FREQUENT",
+                "status_code": HTTP_429_TOO_MANY_REQUESTS,
+            }
+        )
     _last_test_at = now
 
     settings = await resolve_settings(env, host_from_request(req))

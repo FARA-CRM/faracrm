@@ -4,11 +4,12 @@
 import logging
 from typing import TYPE_CHECKING
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import PlainTextResponse
 
 from backend.base.crm.auth_token.app import AuthTokenApp
 from backend.base.crm.payment.strategies import get_provider
+from backend.base.system.core.exceptions.environment import FaraException
 
 if TYPE_CHECKING:
     from backend.base.system.core.enviroment import Environment
@@ -27,7 +28,10 @@ router_public = APIRouter(
 async def payment_webhook(req: Request, provider_type: str):
     env: "Environment" = req.app.state.env
     if not env.is_installed(f"payment_{provider_type}"):
-        raise HTTPException(404, "Payment provider is not installed")
+        raise FaraException(
+            {"detail": "Payment provider is not installed", "status_code": 404}
+        )
+
     provider = get_provider(provider_type)
     payload = await req.json()
     external_id, state = await provider.sudo().handle_notification(payload)

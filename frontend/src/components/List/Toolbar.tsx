@@ -2,6 +2,7 @@ import { useState, useRef } from 'react';
 import { Flex, Group, Loader, Text, ThemeIcon, Button } from '@mantine/core';
 import { IconCheck, IconX, IconArrowBackUp } from '@tabler/icons-react';
 import { Actions } from './Actions';
+import type { ExtraSelectionAction } from './Actions';
 import { NewButton } from './NewButton';
 import { FaraRecord, GetListField } from '@/services/api/crudTypes';
 
@@ -12,6 +13,7 @@ export const Toolbar = <RecordType extends FaraRecord>({
   selectedRecords,
   fields,
   massActions,
+  extraSelectionActions,
   extraActions,
   onClearSelection,
   onExportSelected,
@@ -21,6 +23,7 @@ export const Toolbar = <RecordType extends FaraRecord>({
   selectedRecords: RecordType[];
   fields?: GetListField[];
   massActions?: boolean;
+  extraSelectionActions?: ExtraSelectionAction<RecordType>[];
   extraActions?: React.ReactNode;
   onClearSelection?: () => void;
   /** Экспорт выбранных строк в Excel (пункт меню Actions). */
@@ -41,7 +44,7 @@ export const Toolbar = <RecordType extends FaraRecord>({
     setDeletedCount(count);
     setDeleteStatus('success');
     undoRef.current = undo || null;
-    
+
     // Очищаем предыдущий таймаут
     if (timeoutRef.current) {
       clearTimeout(timeoutRef.current);
@@ -90,7 +93,9 @@ export const Toolbar = <RecordType extends FaraRecord>({
           {deleteStatus === 'loading' && (
             <Group gap={4}>
               <Loader size="xs" />
-              <Text size="sm" c="dimmed">Удаление...</Text>
+              <Text size="sm" c="dimmed">
+                Удаление...
+              </Text>
             </Group>
           )}
           {deleteStatus === 'success' && (
@@ -99,7 +104,9 @@ export const Toolbar = <RecordType extends FaraRecord>({
                 <ThemeIcon size="xs" color="green" variant="light">
                   <IconCheck size={12} />
                 </ThemeIcon>
-                <Text size="sm" c="green">Удалено {deletedCount}</Text>
+                <Text size="sm" c="green">
+                  Удалено {deletedCount}
+                </Text>
               </Group>
               {undoRef.current && (
                 <Button
@@ -107,8 +114,7 @@ export const Toolbar = <RecordType extends FaraRecord>({
                   variant="subtle"
                   color="gray"
                   leftSection={<IconArrowBackUp size={14} />}
-                  onClick={handleUndo}
-                >
+                  onClick={handleUndo}>
                   Отменить
                 </Button>
               )}
@@ -119,7 +125,9 @@ export const Toolbar = <RecordType extends FaraRecord>({
               <ThemeIcon size="xs" color="red" variant="light">
                 <IconX size={12} />
               </ThemeIcon>
-              <Text size="sm" c="red">Ошибка</Text>
+              <Text size="sm" c="red">
+                Ошибка
+              </Text>
             </Group>
           )}
           {!!selectedRecords.length && (
@@ -128,6 +136,7 @@ export const Toolbar = <RecordType extends FaraRecord>({
               selectedIds={selectedRecords}
               fields={fields}
               massActions={massActions}
+              extraSelectionActions={extraSelectionActions}
               onClearSelection={onClearSelection}
               onExport={onExportSelected}
               onDeleteStart={handleDeleteStart}

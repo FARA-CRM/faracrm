@@ -1,9 +1,10 @@
 import re
 from typing import TYPE_CHECKING
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
 
 from backend.base.crm.auth_token.app import AuthTokenApp
+from backend.base.system.core.exceptions.environment import FaraException
 
 if TYPE_CHECKING:
     from backend.base.system.core.enviroment import Environment
@@ -19,14 +20,18 @@ async def show_qr(req: Request, token: str):
     env: "Environment" = req.app.state.env
 
     if not re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
-        raise HTTPException(404, "Payment not found")
+        raise FaraException(
+            {"detail": "Payment not found", "status_code": 404}
+        )
 
     payment = await env.models.payment.sudo().search_one(
         filter=[("external_id", "=", token), ("provider", "=", "sbp")],
         fields=["id", "state", "amount", "sbp_qr"],
     )
     if not payment:
-        raise HTTPException(404, "Payment not found")
+        raise FaraException(
+            {"detail": "Payment not found", "status_code": 404}
+        )
 
     if payment.state == "new":
         details = (
