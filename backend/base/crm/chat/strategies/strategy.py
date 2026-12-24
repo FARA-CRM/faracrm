@@ -157,6 +157,28 @@ class ChatStrategyBase(ABC):
             Tuple[external_message_id, external_chat_id]
         """
 
+    async def _call_app_hooks(
+        self,
+        env: "Environment",
+        hook_name: str,
+        ctx: Any,
+    ) -> None:
+        """Вызвать асинхронный хук у всех установленных модулей с изоляцией ошибок."""
+        for code in env.apps.get_names():
+            if not env.is_installed(code):
+                continue
+            handler = getattr(env.apps.get(code), hook_name, None)
+            if handler is not None:
+                try:
+                    await handler(ctx)
+                except Exception:
+                    logger.exception(
+                        "[%s] App hook '%s' failed in '%s'",
+                        self.strategy_type,
+                        hook_name,
+                        code,
+                    )
+
     @abstractmethod
     def create_message_adapter(
         self, connector: "ChatConnector", raw_message: dict
@@ -234,16 +256,25 @@ class ChatStrategyBase(ABC):
                 )
                 return {"ok": True}
 
-            # 4. Обрабатываем сообщение в транзакции
+            pipeline = IncomingMessagePipeline(
+                self,
+                env,
+                connector,
+                adapter,
+                notify=notify,
+                generate_lead=generate_lead,
+            )
+
+            await self._call_app_hooks(
+                env, "chat_message_incoming_before", pipeline.ctx
+            )
+
             async with env.apps.db.get_transaction():
-                await IncomingMessagePipeline(
-                    self,
-                    env,
-                    connector,
-                    adapter,
-                    notify=notify,
-                    generate_lead=generate_lead,
-                ).run()
+                await pipeline.run()
+
+            await self._call_app_hooks(
+                env, "chat_message_incoming_after", pipeline.ctx
+            )
 
             return {"ok": True}
 

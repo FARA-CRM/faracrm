@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "../../fixtures";
 
+test.describe.configure({ mode: "serial" });
+
 async function resetSectionOrder(page: Page) {
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/chat?section=clients");
   const editBtn = page.getByRole("button", {
     name: "Изменить порядок разделов",
@@ -9,7 +12,6 @@ async function resetSectionOrder(page: Page) {
   await editBtn.click({ timeout: 5000 });
 
   const dialog = page.getByRole("dialog", { name: "Порядок разделов чата" });
-  // Включаем все выключенные переключатели
   const switches = dialog.getByRole("switch");
   const count = await switches.count();
   for (let i = 0; i < count; i++) {
@@ -19,7 +21,6 @@ async function resetSectionOrder(page: Page) {
     }
   }
 
-  // Возвращаем "Сотрудники" на первое место
   const staff = dialog.getByRole("button", { name: "Перетащить: Сотрудники" });
   const firstDragBtn = dialog
     .getByRole("button", { name: /^Перетащить:/ })
@@ -52,6 +53,10 @@ async function resetSectionOrder(page: Page) {
 }
 
 test.beforeEach(async ({ page }) => {
+  await resetSectionOrder(page);
+});
+
+test.afterEach(async ({ page }) => {
   await resetSectionOrder(page);
 });
 
