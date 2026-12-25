@@ -10,6 +10,70 @@
   }
 }
 
+.sidebarPanel {
+  @mixin light {
+    background-color: var(--mantine-color-white);
+    border-right: 1px solid var(--mantine-color-gray-2);
+  }
+
+  @mixin dark {
+    background-color: var(--mantine-color-dark-7);
+    border-right: 1px solid var(--mantine-color-dark-5);
+  }
+}
+
+.sidebarLink {
+  border-radius: var(--mantine-radius-md);
+  min-height: 40px;
+
+  &[data-icons] {
+    justify-content: center;
+    padding-inline: 0;
+
+    :global(.mantine-NavLink-section[data-position='left']) {
+      margin-inline-end: 0;
+    }
+
+    :global(.mantine-NavLink-body) {
+      display: none;
+    }
+  }
+
+  @mixin light {
+    color: var(--mantine-color-gray-7);
+
+    &:hover {
+      background-color: var(--mantine-color-gray-1);
+    }
+
+    &[data-active] {
+      background: linear-gradient(
+        90deg,
+        rgba(59, 130, 246, 0.15) 0%,
+        rgba(59, 130, 246, 0.05) 100%
+      );
+      color: var(--mantine-color-blue-7);
+    }
+  }
+
+  @mixin dark {
+    color: var(--mantine-color-gray-3);
+
+    &:hover {
+      background-color: var(--mantine-color-dark-5);
+    }
+
+    &[data-active] {
+      background: linear-gradient(
+        90deg,
+        rgba(59, 130, 246, 0.25) 0%,
+        rgba(59, 130, 246, 0.08) 100%
+      );
+      color: var(--mantine-color-blue-4);
+    }
+  }
+}
+
 .main {
   /*
    * Mantine AppShell.Main has min-height but no fixed height.
@@ -78,4 +142,18 @@
       background: var(--mantine-color-dark-5);
     }
   }
+}
+
+.resizeHandle {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 7px;
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 1;
+}
+
+.resizeHandle:hover,
+.resizeHandle:focus-visible {
+  background: var(--mantine-color-default-border);
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Avatar,
   Group,
@@ -45,6 +45,7 @@ import { flags } from '@/assets/flags';
 import { useLayoutTheme } from '@/components/ModernTheme';
 import { usePushNotifications } from '@/hooks/usePushNotifications';
 import { useGetPublicConfigQuery } from '@/services/config/config';
+import type { SidebarMode } from '@/components/ModernTheme/AppSidebar';
 import classes from './UserMenu.module.css';
 
 interface Language {
@@ -81,10 +82,12 @@ function UserMenu() {
   // кнопка). Возврат: true + вернуть ветку classic в Layout.tsx.
   const SHOW_LAYOUT_THEME_SWITCHER = false;
 
+  const uid = session?.user_id?.id;
+
   const { data: userData } = useReadQuery(
     {
       model: 'users',
-      id: session?.user_id.id ?? 0,
+      id: uid ?? 0,
       fields: [
         'id',
         'name',
@@ -92,9 +95,10 @@ function UserMenu() {
         'lang_id',
         'notification_popup',
         'notification_sound',
+        'ui_preferences',
       ],
     },
-    { skip: !session?.user_id },
+    { skip: !uid },
   );
 
   const { data: languagesData } = useSearchQuery({
@@ -111,6 +115,37 @@ function UserMenu() {
   const userName = user?.name ?? t('common:user', 'Пользователь');
   const imageId = user?.image?.id;
   const userLangId = user?.lang_id?.id;
+
+  const allPrefs = useMemo(() => {
+    const src = user?.ui_preferences ?? session?.user_id?.ui_preferences;
+    return src && typeof src === 'object' && !Array.isArray(src)
+      ? (src as Record<string, any>)
+      : {};
+  }, [user?.ui_preferences, session?.user_id?.ui_preferences]);
+
+  const sidebarMode: SidebarMode = allPrefs.sidebar?.mode ?? 'off';
+
+  // Синхронизируем свежие ui_preferences из ответа /read в Redux-сессию,
+  // чтобы useSidebarPreferences видел актуальные настройки при первом входе.
+  useEffect(() => {
+    if (!user?.ui_preferences || !session) return;
+    if (
+      JSON.stringify(user.ui_preferences) !==
+      JSON.stringify(session.user_id?.ui_preferences)
+    ) {
+      dispatch(
+        storeSession({
+          session: {
+            ...session,
+            user_id: {
+              ...session.user_id,
+              ui_preferences: user.ui_preferences,
+            },
+          },
+        }),
+      );
+    }
+  }, [user?.ui_preferences, session, dispatch]);
 
   const apiLanguages = (languagesData?.data as Language[]) || [];
   const languages = apiLanguages.length > 0 ? apiLanguages : FALLBACK_LANGUAGES;
@@ -146,7 +181,7 @@ function UserMenu() {
   };
 
   const handleProfile = () => {
-    if (!session?.user_id.id) return;
+    if (!uid) return;
     // Полная карточка /users/{id} — форма для сотрудников: роли, команды,
     // контакты, «Рабочее место». Пользователю без base_user (портальному из
     // маркетплейса) эти связи закрыты, и generic-форма падает целиком на
@@ -154,17 +189,17 @@ function UserMenu() {
     const isStaff =
       !!session.user_id.is_admin ||
       (session.user_id.role_ids || []).some(role => role.code === 'base_user');
-    navigate(isStaff ? `/users/${session.user_id.id}` : '/profile');
+    navigate(isStaff ? `/users/${uid}` : '/profile');
   };
 
   const handleLanguageChange = async (lang: Language) => {
     await i18n.changeLanguage(lang.code);
 
-    if (session?.user_id?.id) {
+    if (uid) {
       try {
         await updateUser({
           model: 'users',
-          id: session.user_id.id,
+          id: uid,
           values: { lang_id: lang.id },
         });
       } catch (e) {
@@ -177,11 +212,11 @@ function UserMenu() {
     // Сначала сохраняем в БД, потом переключаем UI.
     // При смене темы layout перемонтируется → async код прервётся,
     // поэтому updateUser должен завершиться ДО setLayoutTheme.
-    if (session?.user_id?.id) {
+    if (uid) {
       try {
         await updateUser({
           model: 'users',
-          id: session.user_id.id,
+          id: uid,
           values: { layout_theme: theme },
         });
       } catch (e) {
@@ -203,6 +238,40 @@ function UserMenu() {
     setLayoutTheme(theme);
   };
 
+  const handleSidebarModeChange = async (mode: SidebarMode) => {
+    if (!uid) return;
+    const nextPrefs = {
+      ...allPrefs,
+      sidebar: {
+        ...(allPrefs.sidebar && typeof allPrefs.sidebar === 'object'
+          ? allPrefs.sidebar
+          : {}),
+        mode,
+      },
+    };
+
+    try {
+      await updateUser({
+        model: 'users',
+        id: uid,
+        values: { ui_preferences: nextPrefs },
+      }).unwrap();
+
+      if (session) {
+        dispatch(
+          storeSession({
+            session: {
+              ...session,
+              user_id: { ...session.user_id, ui_preferences: nextPrefs },
+            },
+          }),
+        );
+      }
+    } catch (e) {
+      // Ignore
+    }
+  };
+
   const notificationPopup = user?.notification_popup ?? true;
   const notificationSound = user?.notification_sound ?? true;
 
@@ -210,11 +279,11 @@ function UserMenu() {
   const push = usePushNotifications();
 
   const handleTogglePopup = async () => {
-    if (session?.user_id?.id) {
+    if (uid) {
       try {
         await updateUser({
           model: 'users',
-          id: session.user_id.id,
+          id: uid,
           values: { notification_popup: !notificationPopup },
         });
       } catch (e) {
@@ -224,11 +293,11 @@ function UserMenu() {
   };
 
   const handleToggleSound = async () => {
-    if (session?.user_id?.id) {
+    if (uid) {
       try {
         await updateUser({
           model: 'users',
-          id: session.user_id.id,
+          id: uid,
           values: { notification_sound: !notificationSound },
         });
       } catch (e) {
@@ -250,6 +319,22 @@ function UserMenu() {
   const subMenuTrigger = isTouchDevice
     ? ('click' as const)
     : ('click-hover' as const);
+
+  const sidebarOptions: { value: SidebarMode; label: string }[] = [
+    { value: 'off', label: t('common:sidebarOff', 'Выключено') },
+    {
+      value: 'wide',
+      label: t('common:sidebarWide', 'Включено (развёрнуто)'),
+    },
+    {
+      value: 'icons',
+      label: t('common:sidebarIcons', 'Включено (иконки)'),
+    },
+    {
+      value: 'hidden',
+      label: t('common:sidebarHidden', 'Включено (скрыто)'),
+    },
+  ];
 
   return (
     <Menu
@@ -333,6 +418,51 @@ function UserMenu() {
             ))}
           </Menu.Dropdown>
         </Menu>
+
+        {/* Боковое меню - подменю (только на десктопе/планшетах) */}
+        <Box visibleFrom="md">
+          <Menu
+            trigger={subMenuTrigger}
+            position="left-start"
+            offset={2}
+            withinPortal
+            shadow="md">
+            <Menu.Target>
+              <Box>
+                <Menu.Item
+                  leftSection={
+                    <IconLayoutSidebar
+                      style={{ width: 16, height: 16 }}
+                      stroke={1.5}
+                    />
+                  }
+                  rightSection={
+                    <IconChevronRight
+                      style={{ width: 14, height: 14 }}
+                      stroke={1.5}
+                    />
+                  }>
+                  {t('common:sidebar', 'Боковое меню')}
+                </Menu.Item>
+              </Box>
+            </Menu.Target>
+            <Menu.Dropdown>
+              {sidebarOptions.map(option => (
+                <Menu.Item
+                  key={option.value}
+                  onClick={() => handleSidebarModeChange(option.value)}
+                  className={
+                    sidebarMode === option.value
+                      ? classes.activeItem
+                      : undefined
+                  }>
+                  {option.label}
+                  {sidebarMode === option.value ? ' ✓' : ''}
+                </Menu.Item>
+              ))}
+            </Menu.Dropdown>
+          </Menu>
+        </Box>
 
         {/* Тема интерфейса — подменю. ВРЕМЕННО СКРЫТО (см. флаг выше). */}
         {SHOW_LAYOUT_THEME_SWITCHER && (
