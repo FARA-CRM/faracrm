@@ -269,6 +269,13 @@ const menuTree: GroupConfig[] = [
           { model: 'column_settings' },
           { model: 'form_settings' },
           { model: 'system_settings' },
+          {
+            id: 'menu_mcp_tokens',
+            to: '/mcp/tokens',
+            label: 'MCP → Токены',
+            labelKey: 'mcp:menu',
+            adminOnly: true,
+          },
           { model: 'report_template' },
         ],
       },

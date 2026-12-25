@@ -22,6 +22,7 @@ from backend.base.crm.chat.settings import TurnSettings
 from backend.base.system.bus.settings import BusSettings
 from backend.base.crm.auth_token.settings import AuthTokenSettings
 from backend.base.system.logger.settings import LoggerSettings
+from backend.base.crm.mcp.settings import McpSettings
 
 #
 from backend.base.system.core.models.system_settings import SystemSettings
@@ -295,6 +296,7 @@ from backend.base.crm.marketplace.models.user_ext import (  # noqa: F401
 from backend.base.system.cron.app import CronApp
 from backend.base.crm.languages.app import LanguageApp
 from backend.base.crm.auth_token.app import AuthTokenApp
+from backend.base.crm.mcp.app import McpService
 from backend.base.crm.administration.app import AdministrationApp
 from backend.base.crm.apps.app import AppsApp
 from backend.base.crm.saved_filters.app import SavedFiltersApp
@@ -372,6 +374,7 @@ class Settings(SettingsCore):
     auth: AuthTokenSettings = AuthTokenSettings()
     # STUN/TURN — общий на внутренние звонки и на звонилку к АТС.
     turn: TurnSettings = TurnSettings()
+    mcp: McpSettings = McpSettings()
 
 
 # MONKEY PATCH TRICK
@@ -517,6 +520,7 @@ class Apps(AppsCore):
     excel = ExcelApp()
     marketing = MarketingApp()
 
+    mcp = McpService()
     dotorm_crud_auto = DotormCrudAutoService()
     # alise
     db = DotormDatabasesPostgresService()

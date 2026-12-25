@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "FARA CRM": {
+      "type": "http",
+      "url": "http://backend:8000/mcp",
+      "protocolEra": "modern"
+    }
+  }
+}
