@@ -1,4 +1,3 @@
-import { useMemo } from 'react';
 import { AppShell, Badge, Box, Flex, Group, ActionIcon } from '@mantine/core';
 import { useLocation } from 'react-router-dom';
 import { useMediaQuery } from '@mantine/hooks';
@@ -34,8 +33,7 @@ import classes from './ModernLayout.module.css';
 import { useSelector } from 'react-redux';
 import { useTranslation } from 'react-i18next';
 import type { MenuGroup } from '@config/menuData';
-import { getVisibleMenuItems } from '@config/menuData';
-import { useInstalledApps } from '@/hooks/useInstalledApps';
+import { useVisibleMenu } from '@/hooks/useVisibleMenu';
 import { useHasWorkspaceApp } from '@/hooks/useWorkspaceApps';
 
 export function ModernLayout() {
@@ -56,24 +54,7 @@ export function ModernLayout() {
   } = useSidebarPreferences(!!usesAppDrawer);
 
   const session = useSelector((state: any) => state.auth.session);
-  // Установленные приложения: неустановленные скрываются из лаунчера/меню и
-  // из шапки (их виджеты били бы в закрытые роуты).
-  const { installed, isInstalled } = useInstalledApps();
-  const menuItems = useMemo(
-    () =>
-      getVisibleMenuItems(
-        session?.user_id?.role_ids || [],
-        session?.user_id?.is_admin || false,
-        session?.user_id?.workspace_id?.app_keys ?? null,
-        installed,
-      ),
-    [
-      session?.user_id?.role_ids,
-      session?.user_id?.is_admin,
-      session?.user_id?.workspace_id,
-      installed,
-    ],
-  );
+  const { menuItems, appLinks, isInstalled } = useVisibleMenu();
 
   // Виджеты шапки (уведомления из системного чата, чаты, звонилка) — часть
   // приложения «Общение». Пользователю, у которого его нет в РМ (например,
@@ -90,16 +71,6 @@ export function ModernLayout() {
   // фронт — не сворачиваем: значок «!» в шапке должен быть виден.
   const outdated = useIsOutdated();
   const headerHidden = useLayoutHeaderHidden() && !outdated;
-
-  const appLinks = menuItems.map(group => {
-    const links =
-      group.submenus?.flatMap(item =>
-        item.type === 'category'
-          ? item.submenus.map(child => child.to)
-          : [item.to],
-      ) ?? [];
-    return { group, links, to: group.to ?? links[0] };
-  });
 
   const matches = (to: string) => {
     const path = to.split('?')[0];

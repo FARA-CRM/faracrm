@@ -18,6 +18,9 @@ import type { RootState } from '@/store/store';
 // Ленивая загрузка кастомных страниц. React.lazy → компонент suspend-ится на
 // загрузке чанка, поэтому единственный <Suspense> в FaraRouters может удержать
 // старый экран на переходе (см. комментарий у FaraRouters).
+const DashboardPageComponent = lazy(
+  () => import('@/components/ModernTheme/Dashboard'),
+);
 const ChatPageComponent = lazy(() => import('@/fara_chat/components/ChatPage'));
 const TurnSettingsPageComponent = lazy(
   () => import('@/fara_chat/components/TurnSettingsPage'),
@@ -93,7 +96,10 @@ const modelComponents = Object.fromEntries(
 
     const GanttComponent = config.gantt ? lazy(config.gantt) : undefined;
 
-    return [modelName, { ListComponent, FormComponent, KanbanComponent, GanttComponent }];
+    return [
+      modelName,
+      { ListComponent, FormComponent, KanbanComponent, GanttComponent },
+    ];
   }),
 );
 
@@ -113,16 +119,21 @@ export const getModelViews = (modelName: string) => {
 // Компонент с динамическими роутами моделей
 const ModelRoutes = () => (
   <Fara>
-    {Object.entries(modelComponents).map(([modelName, { ListComponent, FormComponent, KanbanComponent, GanttComponent }]) => (
-      <Model
-        key={modelName}
-        name={modelName}
-        list={ListComponent}
-        form={FormComponent}
-        kanban={KanbanComponent}
-        gantt={GanttComponent}
-      />
-    ))}
+    {Object.entries(modelComponents).map(
+      ([
+        modelName,
+        { ListComponent, FormComponent, KanbanComponent, GanttComponent },
+      ]) => (
+        <Model
+          key={modelName}
+          name={modelName}
+          list={ListComponent}
+          form={FormComponent}
+          kanban={KanbanComponent}
+          gantt={GanttComponent}
+        />
+      ),
+    )}
   </Fara>
 );
 
@@ -132,11 +143,16 @@ const HomeRedirect = () => {
   const homePage = session?.user_id?.home_page;
 
   // Валидация: должен быть относительный маршрут (начинается с /)
-  if (homePage && homePage.startsWith('/') && !homePage.includes('://')) {
+  if (
+    homePage &&
+    homePage !== '/' &&
+    homePage.startsWith('/') &&
+    !homePage.includes('://')
+  ) {
     return <Navigate to={homePage} replace />;
   }
 
-  return null;
+  return <Navigate to="/dashboard" replace />;
 };
 
 // Главный роутер: отложенная локация + затемнение старого экрана на переходе.
@@ -178,12 +194,16 @@ const FaraRouters = () => {
           <Routes location={deferredLocation}>
             {/* Домашняя страница пользователя */}
             <Route path="/" element={<HomeRedirect />} />
+            <Route path="/dashboard" element={<DashboardPageComponent />} />
 
             {/* Кастомные страницы */}
             <Route path="chat/*" element={<ChatPage />} />
             <Route path="turn" element={<TurnSettingsPageComponent />} />
             <Route path="apps" element={<AppsPageComponent />} />
-            <Route path="marketplace/stats" element={<MarketplaceStatsPage />} />
+            <Route
+              path="marketplace/stats"
+              element={<MarketplaceStatsPage />}
+            />
             <Route
               path="marketplace/vendor"
               element={<MarketplaceVendorPage />}
